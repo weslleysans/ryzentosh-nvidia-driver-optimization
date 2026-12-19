@@ -1,0 +1,229 @@
+# Guide: making a Hackintosh with the NullMoth NVIDIA driver smoother (how to apply, how to undo)
+
+[English](GUIDE.md) | [Português (Brasil)](GUIDE-pt-BR.md)
+
+Tested on: macOS Tahoe 26.7.4, NullMoth driver 3.4.1, RTX 3070, Ryzen 5 3600, OpenCore.
+Every item has: symptom, cause, fix, **how to undo**, and measured result.
+Do ONE item at a time, reboot when the item says so, and test before moving on.
+Every `sudo` command below can be pasted into Terminal. Back up before changing anything (backups are already in the commands).
+
+Safety rules:
+- Never erase or format your Windows drive.
+- If the Mac does not boot after an item: in the OpenCore menu (NullMoth "1401" USB stick) choose
+  "Start once without NVIDIA driver", then apply the item's "How to undo".
+- A driver update through the 1401 app overwrites items 2, 3 and 6. Reapply them afterwards.
+
+---
+
+## 1. Mission Control, desktop switching and windows with high CPU (WindowServer)
+**Symptom:** Mission Control and animations stutter; WindowServer reaches 53-63% CPU.
+**Cause:** WindowServer waits for each texture upload synchronously. The driver has a switch, off by default, that reduces this cost.
+**Fix** (reboot afterwards):
+```bash
+sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf /Library/GPUBundles/nvmtl/nvrm610.conf.before-hostpages
+sudo python3 - <<'PY'
+p='/Library/GPUBundles/nvmtl/nvrm610.conf'
+s=open(p).read()
+if '# --- my settings' not in s:
+    s += '\n# --- my settings, kept on update ---\n# --- end my settings ---\n'
+if 'NVMTL_HOST_PAGES_SHARE' not in s:
+    s = s.replace('# --- end my settings ---','NVMTL_HOST_PAGES_SHARE=1\n# --- end my settings ---')
+open(p,'w').write(s)
+PY
+```
+**How to undo** (reboot afterwards):
+```bash
+sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf.before-hostpages /Library/GPUBundles/nvmtl/nvrm610.conf
+```
+**Result:** Mission Control 53-63% -> 25-28% WindowServer CPU. Menus and Mission Control feel much smoother.
+
+## 2. Chrome stutters: turn on hardware acceleration
+**Symptom:** scrolling and tabs stutter; WebGL "not supported".
+**Cause:** Chrome had `hardware_acceleration_mode.enabled=false` (CPU rendering).
+**Fix** (quit Chrome completely first, Cmd+Q):
+```bash
+cp "$HOME/Library/Application Support/Google/Chrome/Local State" "$HOME/Library/Application Support/Google/Chrome/Local State.before-hwaccel"
+python3 - <<'PY'
+import json,os
+p=os.path.expanduser('~/Library/Application Support/Google/Chrome/Local State')
+d=json.load(open(p)); d.setdefault('hardware_acceleration_mode',{})['enabled']=True
+d['hardware_acceleration_mode_previous']=True
+json.dump(d,open(p,'w'))
+PY
+```
+(Or: Chrome > Settings > System > "Use graphics acceleration when available".)
+**How to undo:** quit Chrome and `cp ".../Local State.before-hwaccel" ".../Local State"`.
+**Result:** plain page scrolling at ~140 fps (median 6.9 ms); WebGL2 and WebGPU work.
+
+## 3. Faster app launch (Vulkan dylib without 2,964 useless binds)
+**Symptom:** every app that uses Metal takes ~0.5 s longer to open.
+**Cause:** `libvulkan_nouveau.dylib` has 3,014 binds, 2,964 of which are weak "flat namespace" symbols that exist nowhere. dyld searches every loaded library for each one.
+**Fix:** use `scripts/unflat.py` (in this repository). It removes only those binds and re-signs.
+```bash
+D=/Library/GPUBundles/nvmtl
+sudo cp -p $D/libvulkan_nouveau.dylib $D/libvulkan_nouveau.dylib.before-unflat
+python3 scripts/unflat.py $D/libvulkan_nouveau.dylib.before-unflat /tmp/libvulkan_nouveau.dylib   # usage: unflat.py input output
+xattr -cr /tmp/libvulkan_nouveau.dylib && codesign --force -s - /tmp/libvulkan_nouveau.dylib
+sudo cp /tmp/libvulkan_nouveau.dylib $D/libvulkan_nouveau.dylib
+```
+Reboot. **How to undo:**
+```bash
+sudo mv /Library/GPUBundles/nvmtl/libvulkan_nouveau.dylib.before-unflat /Library/GPUBundles/nvmtl/libvulkan_nouveau.dylib
+```
+and reboot. **Result:** dlopen 205 -> 6 ms; Calculator 750 -> 330-470 ms; Safari (Metal init) 518 -> 29 ms.
+
+## 4. No screen saver (avoids a broken lock screen)
+**Symptom:** after sitting idle, the lock screen flickers and does not accept input; only a reboot helps.
+**Cause:** the screen saver starts at 20 min (default) and opens the lock screen, which draws the user picture with VFX. The driver rejects a data format of that kernel, VFX divides by zero and `SecurityAgent`/`loginwindow` crash (NullMoth issues #569 #624 #705, no published fix).
+**Workaround:**
+```bash
+defaults -currentHost write com.apple.screensaver idleTime -int 0
+defaults write com.apple.screensaver askForPassword -int 0
+defaults write com.apple.screensaver askForPasswordDelay -int 0
+sudo pmset -a sleep 0 displaysleep 0 disksleep 0 powernap 0 standby 0 autopoweroff 0
+```
+**How to undo:**
+```bash
+defaults -currentHost delete com.apple.screensaver idleTime
+sudo pmset -a sleep 10 displaysleep 10 disksleep 10 powernap 1 standby 1 autopoweroff 1
+```
+(See item 8 for the real fix. Until you apply it, do not lock the screen manually or via hot corner.)
+
+## 5. Surface import cache (less CPU when switching desktops)
+**Symptom:** switching desktops/Mission Control still burns CPU creating textures every frame.
+**Cause:** WindowServer imports the same surface many times. The `NVMTL_SURF_IMPORT_CACHE` switch (off by default; the author asks you to check screenshots work first) caches the imports.
+**Fix** (reboot afterwards; do item 1 first so the "my settings" block exists):
+```bash
+sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf /Library/GPUBundles/nvmtl/nvrm610.conf.before-importcache
+sudo python3 - <<'PY'
+p='/Library/GPUBundles/nvmtl/nvrm610.conf'
+s=open(p).read()
+if 'NVMTL_SURF_IMPORT_CACHE' not in s:
+    s=s.replace('# --- end my settings ---','NVMTL_SURF_IMPORT_CACHE=1\n# --- end my settings ---')
+open(p,'w').write(s)
+PY
+```
+**How to undo:** `sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf.before-importcache /Library/GPUBundles/nvmtl/nvrm610.conf` and reboot.
+**Result (7 s of desktop switching):** texture creation 394 -> 14 ms; memory allocation 427 -> 9 ms; kernel calls 707 -> 41 ms.
+**Safety checks:** screenshots (Cmd+Shift+3) work with the cache on. If screen capture fails on your Mac, undo this item.
+
+## 6. App icons missing in Spotlight search (build the driver plugin)
+**Symptom:** in Spotlight (Cmd+Space) application rows show no icon.
+**Cause (NullMoth issues #676 and #756):** macOS hands over icons as an RGBA16Float texture with several mip levels. The driver copied only the largest level; Spotlight draws small and reads empty (transparent) levels. Clearing the icon cache and rebuilding LaunchServices does **not** help.
+**Fix:** the fix is in the driver source code (closed on 2026-12-18) but **not** in release 3.4.1. Until the next release, build the plugin yourself (needs Xcode):
+```bash
+# 1) public Vulkan headers (text only)
+mkdir -p ~/nvmtl-build && cd ~/nvmtl-build
+git clone --depth 1 --branch v1.4.309 https://github.com/KhronosGroup/Vulkan-Headers.git
+# 2) driver source (github.com/nullmoth/nvidia-macos-driver), plugin/ folder
+cd <repository folder>/plugin
+xcrun clang -arch x86_64 -mmacosx-version-min=15.0 -bundle -fobjc-arc -O1 -DNVMTL_RELEASE=1 \
+  -Wno-protocol -Wno-incomplete-implementation -Werror=unguarded-availability-new \
+  -I$HOME/nvmtl-build/Vulkan-Headers/include -o /tmp/NVMTLDriver \
+  NVMTLDevice.m nvmtl_dlss.c dlss/elfhost.c dlss/lnxlibc.c \
+  -framework Foundation -framework Metal -framework IOSurface -framework IOKit -framework CoreFoundation -framework MetalFX -liconv
+# 3) check BEFORE installing: same libraries and same symbols as the installed one
+B=/Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/NVMTLDriver
+diff <(otool -L $B | tail -n +2 | awk '{print $1}') <(otool -L /tmp/NVMTLDriver | tail -n +2 | awk '{print $1}') && echo same libraries
+diff <(nm -gU $B | awk '{print $3}' | sort) <(nm -gU /tmp/NVMTLDriver | awk '{print $3}' | sort) && echo same symbols
+vtool -show-build /tmp/NVMTLDriver | grep minos     # must be 15.0
+strings -a /tmp/NVMTLDriver | grep NVMTL_FLAVOR      # must be release
+# 4) BACKUP and install
+mkdir -p ~/driver-backups
+sudo cp -p $B ~/driver-backups/NVMTLDriver.original
+sudo cp -Rp /Library/GPUBundles/NVMTLDriver.bundle/Contents/_CodeSignature ~/driver-backups/_CodeSignature.original
+sudo cp /tmp/NVMTLDriver $B && sudo chmod 755 $B && sudo chown root:wheel $B
+sudo codesign -f -s - /Library/GPUBundles/NVMTLDriver.bundle
+sudo codesign --verify --deep --strict /Library/GPUBundles/NVMTLDriver.bundle && echo signature OK
+```
+Reboot through OpenCore.
+**How to undo** (from macOS; if the Mac does not boot, first use "Start once without NVIDIA driver" in 1401):
+```bash
+B=/Library/GPUBundles/NVMTLDriver.bundle
+sudo cp ~/driver-backups/NVMTLDriver.original $B/Contents/MacOS/NVMTLDriver
+sudo rm -rf $B/Contents/_CodeSignature && sudo cp -Rp ~/driver-backups/_CodeSignature.original $B/Contents/_CodeSignature
+```
+and reboot. **Result:** app icons came back in Spotlight (confirmed).
+**Note:** once a release with the fix is out (3.4.2 or later), install it through the 1401 app instead of building.
+
+## 7. General notes
+- A `NVMTL_*` key in `nvrm610.conf` only takes effect after a reboot (WindowServer reads it at start). App-only keys can be tested by launching the app with `NVMTL_PROCESS_ENV=1 NVMTL_KEY=value /path/to/app`.
+- Tested and **not** recommended: `NVRM_EVENT_WAIT` for Chrome (no measured gain), the driver's VRR.
+- Measurement script: `scripts/gestos.py` (WindowServer CPU during Mission Control, Spotlight, Launchpad, F11 and desktop switching).
+- To report a problem to NullMoth, use "Send logs" in the 1401 app and paste the ID into the issue. Never publish serial numbers, MAC addresses, IPs, e-mails or keys.
+
+## 8. Lock screen flickering/hanging (SIGFPE in loginwindow, VFX/AvatarKit)
+**Symptom:** after being idle (or on lock), the lock screen flickers and will not let you in.
+**Cause:** the account has a Memoji (`AvatarRepresentation` attribute). AVTView draws it with a compute kernel the driver rejects, the pipeline stays nil and loginwindow dies with a division by zero.
+**Fix:**
+```bash
+U=$(whoami)
+sudo dscl . -read /Users/$U dsAttrTypeNative:AvatarRepresentation | tail -n +2 | tr -d ' \n' | xxd -r -p > ~/AvatarRepresentation.before.bin   # backup
+sudo dscl . -delete /Users/$U dsAttrTypeNative:AvatarRepresentation
+```
+**How to undo:** System Settings > Users & Groups > picture > Memoji > create it again.
+**Test:** Ctrl+Cmd+Q and unlock. Result: lock and unlock became fast.
+
+## 9. Desktop (Space) switching freezing the mouse for ~100-300 ms
+**Symptom:** when switching desktops (Dock, gesture, top of Mission Control) with apps open, the animation and mouse stop for a moment.
+**Cause:** the NVAccel kext holds the "accelerator lock" while waiting for the GPU to finish writing a surface (up to 100 ms). Importing new surfaces (nvRmApiSurfShare) on WindowServer's main thread queues behind that lock. Measured: small surfaces taking exactly ~100 ms each; `sysctl debug.nvaccel_surface_gpu_timeouts` shows the timeouts.
+**Fix (the author left it ready, switched off):**
+```bash
+sudo sysctl debug.nvaccel_pageoff_unlocked_wait=1      # takes effect immediately
+```
+To enable it on every boot, create `/usr/local/bin/nvaccel-unlocked.sh` (waits for the sysctl to exist, then runs `sysctl -w debug.nvaccel_pageoff_unlocked_wait=1`) and a LaunchDaemon `local.nvaccel-unlocked` with RunAtLoad.
+**How to undo:**
+```bash
+sudo sysctl debug.nvaccel_pageoff_unlocked_wait=0
+sudo launchctl bootout system /Library/LaunchDaemons/local.nvaccel-unlocked.plist
+sudo rm /Library/LaunchDaemons/local.nvaccel-unlocked.plist /usr/local/bin/nvaccel-unlocked.sh
+```
+**Result (RTX 3070):** import ~200 ms -> ~28 ms total, no timeouts; no panic. Note: the author marked it as untested on cards; test on your own system.
+
+## 10. Screen recording with OBS slowing the system
+**Cause:** OBS uses the x264 encoder (CPU). **Fix:** OBS > Settings > Output > Advanced mode > Recording > Encoder "Dynamically Registered avc1 Video Encoder" (the driver's NVENC H.264). OBS CPU ~110% -> ~66%. **How to undo:** go back to x264 / Simple mode. Tip: full-screen capture already costs ~35% of WindowServer; close OBS when watching video.
+
+## 11. Quick Look (space bar) on heavy video, laggy mouse
+**Cause:** Live Text analyzes every video frame (process `mediaanalysisd`) on the CPU, because a Hackintosh has no Neural Engine (~70% CPU, peak 100%). **Fix:** System Settings > General > Language & Region > turn off "Live Text". **How to undo:** turn it back on.
+
+## 12. Chrome: heavy WebGL pages
+If Chrome shows "Context Lost" and the page goes blank: check that hardware acceleration is on (Chrome > Settings > System). Some sites (e.g. igloo.inc) crash the GPU through a driver bug (`channel FAULTED ... FAULT_PDE addr 0x0` in ANGLE's `fixIndexBuffer` kernel); no `nvrm610.conf` switch fixes it, only a driver fix. Do NOT use `NVMTL_NO_BINDLESS=1`: Chrome itself stops drawing.
+
+## 13. Boot hanging at `NVRM-xnu: bar1: placing BAR1` (THE BIGGEST PROBLEM; fixed by blocking the Windows NVMe drive in macOS)
+**Symptom:** only ~30% of boots reached the desktop. The rest stopped at random points, most often at `placing BAR1 8192 MB` (frozen screen; the Caps Lock LED lights up and goes off, meaning the system is outside macOS). It was not a missing Resizable BAR (that was already right: VBIOS updated, Above 4G and Re-Size BAR on).
+**Cause (strong hypothesis, not fully isolated):** macOS reading the Windows NVMe drive during boot. It was not overclocking or memory: the hang continued with DOCP off and, after the block below, never appeared again, even with DOCP ON (RAM 3200 MHz).
+**Fix** (OpenCore, on the USB stick; back up `config.plist` first):
+1. `Kernel > Block`: add `com.apple.iokit.IONVMeFamily` with `Strategy = Exclude`, `Enabled = true`.
+2. `Kernel > Add`: disable (`Enabled = false`) `NVMeFix.kext`.
+3. BIOS (helps, how much was not isolated): Global C-state = Disabled; Power Supply Idle Control = Typical Current Idle.
+**Consequence:** the Windows drive no longer shows up in macOS (Windows is not affected). That is the price.
+**How to undo:** restore the `config.plist` backup (or remove the Block and re-enable `NVMeFix.kext`). The BAR1 hang tends to come back.
+**Result:** from ~30% good boots to 4-5 good boots in a row, and stable since.
+**Did not work (do not repeat):** `ResizeAppleGpuBars = -1` (worse: hangs earlier, at `PCI configuration begin`); boot-arg `-nvrmsmallbar`; NVRAM reset.
+**Not isolated:** which of the 3 changes gave the gain, and whether the cause is Windows Fast Startup, the SSD firmware or NVMeFix. If you test, turn off Windows Fast Startup and change ONE thing at a time.
+
+## 14. DOCP/XMP in the BIOS (RAM from 2400 to 3200 MHz)
+**Symptom:** RAM running below what the kit supports. **Fix:** BIOS > enable DOCP (3200 profile). **Measured result (4 DIMMs, Ryzen 5 3600):** 1-thread read 12.3 -> 25.7 GB/s; total ~25 -> ~39 GB/s. No panic and no BAR1 hang. **How to undo:** disable DOCP or "Load Optimized Defaults" (then re-check Above 4G, Resizable BAR, CSM off). If the BIOS gives no video: Clear CMOS. Before DOCP, a ~4 s panic in logd had been blamed on overclocked memory; it did not come back.
+
+## 15. Stop `mediaanalysisd` (photo analysis hammering disk and CPU)
+**Symptom:** "slow" SSD, ~6000 transfers/s with the Photos app open. **Fix:** `launchctl disable gui/$(id -u)/com.apple.mediaanalysisd`, then `launchctl bootout gui/$(id -u)/com.apple.mediaanalysisd` (or log out and in). **How to undo:** `launchctl enable gui/$(id -u)/com.apple.mediaanalysisd`. **Effect:** no automatic photo/video analysis (Live Text in images, content search in Photos).
+
+## 16. OBS: turn off the preview
+**Symptom:** an idle OBS used ~50% of WindowServer. **Fix:** with OBS closed, set `PreviewEnabled=false` in `~/Library/Application Support/obs-studio/user.ini` (copy it first). **Result:** WindowServer ~50% -> ~31%. **How to undo:** set it back to `true`.
+
+## 17. OpenCore menu timeout (5 -> 10 s)
+`Misc > Boot > Timeout = 10`, to leave time to pick an entry. **How to undo:** set it back to 5 (or restore the `config.plist` backup).
+
+## 18. TRIM on a SATA SSD (applied and verified: TRIM Support = Yes)
+macOS shows "TRIM Support: No" on SSDs it does not recognize. `sudo trimforce enable` turns TRIM on and **reboots the Mac by itself**. Gain: the SSD keeps its write speed over time. Small risk: bad firmware on cheap SSDs can misbehave; look up reports for your model first. **How to undo:** `sudo trimforce disable`.
+
+## 19. Tested and DISCARDED (to save you time)
+- **VRR/FreeSync** (`nvfbvrr=1`): undone, no benefit.
+- **Async surface upload** (`NVMTL_ASYNC_SURFACE_UPLOAD=1`) and **GPU boost `hold`** (`NVRM_610_BOOST=hold`): no proven gain on WindowServer (the first test was flawed; inconclusive). Not kept.
+- **`NVRM_EVENT_WAIT=1`** for Chrome: no clear gain; the variation between runs (2.5% to 15% slow frames) is larger than the difference between variants.
+- **Chrome flags** (`--enable-gpu-rasterization --ignore-gpu-blocklist --enable-zero-copy`): made it worse.
+- **Removing AMFI args** and **switching Wi-Fi to `itlwm`**: do not (AirportItlwm works).
+- **Correct test method for switching desktops from the top bar:** open Mission Control and CLICK the desktop thumbnails at the top (do not drag sideways or toggle ctrl+arrow), counting WindowServer frames per second (`debug.nvaccel_iop_flips`).
+
+## 20. Chrome on heavy WebGL sites (e.g. landonorris.com)
+The site stutters only on the first load and is smooth afterwards (median 7 ms per frame). The bottleneck is in the driver (Chrome waits for the GPU to finish and copies textures through the CPU), not a configuration setting.
