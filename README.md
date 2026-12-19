@@ -51,12 +51,11 @@ Safety rules:
 14. [DOCP/XMP in the BIOS (RAM from 2400 to 3200 MHz)](#14-docpxmp-in-the-bios-ram-from-2400-to-3200-mhz)
 15. [Stop `mediaanalysisd` (photo analysis hammering disk and CPU)](#15-stop-mediaanalysisd-photo-analysis-hammering-disk-and-cpu)
 16. [OBS: turn off the preview](#16-obs-turn-off-the-preview)
-17. [OpenCore menu timeout (5 -> 10 s)](#17-opencore-menu-timeout-5---10-s)
-18. [TRIM on a SATA SSD (applied and verified: TRIM Support = Yes)](#18-trim-on-a-sata-ssd-applied-and-verified-trim-support--yes)
-19. [Tested and DISCARDED (to save you time)](#19-tested-and-discarded-to-save-you-time)
-20. [Chrome on heavy WebGL sites (e.g. landonorris.com)](#20-chrome-on-heavy-webgl-sites-eg-landonorriscom)
-21. [Mission Control, desktop switching and windows with high CPU (WindowServer)](#21-mission-control-desktop-switching-and-windows-with-high-cpu-windowserver)
-22. [Known issues: what we tested, what we tried, and what is still unsolved](#22-known-issues-what-we-tested-what-we-tried-and-what-is-still-unsolved)
+17. [TRIM on a SATA SSD (applied and verified: TRIM Support = Yes)](#17-trim-on-a-sata-ssd-applied-and-verified-trim-support--yes)
+18. [Tested and DISCARDED (to save you time)](#18-tested-and-discarded-to-save-you-time)
+19. [Chrome on heavy WebGL sites (e.g. landonorris.com)](#19-chrome-on-heavy-webgl-sites-eg-landonorriscom)
+20. [Mission Control, desktop switching and windows with high CPU (WindowServer)](#20-mission-control-desktop-switching-and-windows-with-high-cpu-windowserver)
+21. [Known issues: what we tested, what we tried, and what is still unsolved](#21-known-issues-what-we-tested-what-we-tried-and-what-is-still-unsolved)
 
 ---
 
@@ -84,7 +83,7 @@ Safety rules:
 
 **Handoff and Continuity (with an iPhone):**
 - **Works:** Handoff and Continuity. They need the **iPhone's Bluetooth turned ON**. When it was off, Continuity looked broken; turning it on fixed it.
-- **Does NOT work:** AirDrop (AWDL is not implemented by AirportItlwm; ForbiddenItlwm reports it, we did not adopt it), Instant Hotspot, Continuity Camera, and **iPhone Mirroring** (see 22.8).
+- **Does NOT work:** AirDrop (AWDL is not implemented by AirportItlwm; ForbiddenItlwm reports it, we did not adopt it), Instant Hotspot, Continuity Camera, and **iPhone Mirroring** (see 21.8).
 
 ## 2. Chrome stutters: turn on hardware acceleration
 **Symptom:** scrolling and tabs stutter; WebGL "not supported".
@@ -141,7 +140,7 @@ sudo pmset -a sleep 10 displaysleep 10 disksleep 10 powernap 1 standby 1 autopow
 ## 5. Surface import cache (less CPU when switching desktops)
 **Symptom:** switching desktops/Mission Control still burns CPU creating textures every frame.
 **Cause:** WindowServer imports the same surface many times. The `NVMTL_SURF_IMPORT_CACHE` switch (off by default; the author asks you to check screenshots work first) caches the imports.
-**Fix** (reboot afterwards; do item 21 first so the "my settings" block exists):
+**Fix** (reboot afterwards; do item 20 first so the "my settings" block exists):
 ```bash
 sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf /Library/GPUBundles/nvmtl/nvrm610.conf.before-importcache
 sudo python3 - <<'PY'
@@ -260,13 +259,10 @@ If Chrome shows "Context Lost" and the page goes blank: check that hardware acce
 ## 16. OBS: turn off the preview
 **Symptom:** an idle OBS used ~50% of WindowServer. **Fix:** with OBS closed, set `PreviewEnabled=false` in `~/Library/Application Support/obs-studio/user.ini` (copy it first). **Result:** WindowServer ~50% -> ~31%. **How to undo:** set it back to `true`.
 
-## 17. OpenCore menu timeout (5 -> 10 s)
-`Misc > Boot > Timeout = 10`, to leave time to pick an entry. **How to undo:** set it back to 5 (or restore the `config.plist` backup).
-
-## 18. TRIM on a SATA SSD (applied and verified: TRIM Support = Yes)
+## 17. TRIM on a SATA SSD (applied and verified: TRIM Support = Yes)
 macOS shows "TRIM Support: No" on SSDs it does not recognize. `sudo trimforce enable` turns TRIM on and **reboots the Mac by itself**. Gain: the SSD keeps its write speed over time. Small risk: bad firmware on cheap SSDs can misbehave; look up reports for your model first. **How to undo:** `sudo trimforce disable`.
 
-## 19. Tested and DISCARDED (to save you time)
+## 18. Tested and DISCARDED (to save you time)
 - **VRR/FreeSync** (`nvfbvrr=1`): undone, no benefit.
 - **Async surface upload** (`NVMTL_ASYNC_SURFACE_UPLOAD=1`) and **GPU boost `hold`** (`NVRM_610_BOOST=hold`): no proven gain on WindowServer (the first test was flawed; inconclusive). Not kept.
 - **`NVRM_EVENT_WAIT=1`** for Chrome: no clear gain; the variation between runs (2.5% to 15% slow frames) is larger than the difference between variants.
@@ -274,17 +270,17 @@ macOS shows "TRIM Support: No" on SSDs it does not recognize. `sudo trimforce en
 - **Removing AMFI args** and **switching Wi-Fi to `itlwm`**: do not (AirportItlwm works).
 - **Correct test method for switching desktops from the top bar:** open Mission Control and CLICK the desktop thumbnails at the top (do not drag sideways or toggle ctrl+arrow), counting WindowServer frames per second (`debug.nvaccel_iop_flips`).
 
-## 20. Chrome on heavy WebGL sites (e.g. landonorris.com)
+## 19. Chrome on heavy WebGL sites (e.g. landonorris.com)
 **Symptom:** the site stutters on scroll, mostly right after loading. The same site is smooth on Windows with the same PC. Measured with a frame logger and real mouse-wheel scrolling: 2.5% to 15% of frames slower than 20 ms (median 7 ms; the spread between runs is large).
 **What was found (profiling the Chrome GPU process):**
 - The driver's execution thread (`nvmtl.execution`) is ~79% busy, waiting for the GPU to finish each submission (a busy-wait on the fence, `vk_common_WaitForFences`).
 - The GPU-process main thread is ~52% busy copying textures written by the CPU into IOSurfaces (`setFragmentTexture` -> `nvmtlSurfaceIn`).
 - GPU process total: ~160% CPU on that site.
 **What made it WORSE (do not do this):** forcing GPU rasterization and zero-copy with `--enable-gpu-rasterization --ignore-gpu-blocklist --enable-zero-copy` raised slow frames to 53-72 frames over 20 ms and a 687 ms hitch. Hardware acceleration was already on, so the CPU path is the driver's texture upload, not a Chrome setting.
-**What did not help:** `NVRM_EVENT_WAIT=1`, and the other `nvrm610.conf` switches tried (see item 19). `NVMTL_NO_BINDLESS=1` breaks Chrome (item 12).
+**What did not help:** `NVRM_EVENT_WAIT=1`, and the other `nvrm610.conf` switches tried (see item 18). `NVMTL_NO_BINDLESS=1` breaks Chrome (item 12).
 **Conclusion:** the bottleneck is in the driver (waiting on the GPU and CPU-side texture copies), not in a configuration setting. Tip: close WebGL tabs you do not use.
 
-## 21. Mission Control, desktop switching and windows with high CPU (WindowServer)
+## 20. Mission Control, desktop switching and windows with high CPU (WindowServer)
 **Symptom:** Mission Control and animations stutter; WindowServer reaches 53-63% CPU.
 **Cause:** WindowServer waits for each texture upload synchronously. The driver has a switch, off by default, that reduces this cost.
 **Fix** (reboot afterwards):
@@ -306,29 +302,29 @@ sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf.before-hostpages /Library/GPUBund
 ```
 **Result:** Mission Control 53-63% -> 25-28% WindowServer CPU. Menus and Mission Control feel much smoother.
 
-## 22. Known issues: what we tested, what we tried, and what is still unsolved
+## 21. Known issues: what we tested, what we tried, and what is still unsolved
 These problems are **not fixed**. Each one lists what was measured and what was tried, so you do not repeat it. Ideas and results are welcome.
 
-**22.1 igloo.inc loses the WebGL context (driver bug).** About 2 s after loading, the GPU faults (`channel FAULTED`, `MMU fault addr 0x0 type FAULT_PDE`), the GPU process restarts, and Chrome blocks WebGL on that page ("caused context loss and was blocked"). Reproduced 5 out of 5 times in a clean Chrome profile.
+**21.1 igloo.inc loses the WebGL context (driver bug).** About 2 s after loading, the GPU faults (`channel FAULTED`, `MMU fault addr 0x0 type FAULT_PDE`), the GPU process restarts, and Chrome blocks WebGL on that page ("caused context loss and was blocked"). Reproduced 5 out of 5 times in a clean Chrome profile.
 - Found: the failing dispatch is ANGLE's `fixIndexBuffer` compute kernel (the two earlier dispatches complete); a slot the shader uses is not bound, so the address is 0. GPU and VRAM usage were low, so it is not load or memory.
 - Tried, all still fail: `NVMTL_FC_SPEC`, `ASYNC_COMMIT=0`, `NO_BUFREUSE=1`, `GSUB_HOSTPTR_LIFT=0`, `RES2_WS=0`, `ZERO_FILL=0`, `GSUB_INFLIGHT=1`, `ARGBUF_SAMPLERS=1`. `NVMTL_NO_BINDLESS=1` shows "0 faults" only because Chrome dies earlier (`vkCreateGraphicsPipelines` fails). ANGLE on Vulkan is not allowed in Chrome for Mac. lldb and dtrace did not catch the failing call.
 - Status: needs a fix in the driver (the unbound descriptor slot in `fixIndexBuffer`). No related NullMoth issue mentions igloo or `fixIndexBuffer`.
 
-**22.2 Chrome stutters on heavy WebGL sites (landonorris.com).** See item 20. The driver waits on the GPU fence and copies CPU-written textures. Tried and no gain: `NVRM_EVENT_WAIT=1`; forcing GPU rasterization/zero-copy made it worse. Not tried: changing the driver's texture upload path.
+**21.2 Chrome stutters on heavy WebGL sites (landonorris.com).** See item 19. The driver waits on the GPU fence and copies CPU-written textures. Tried and no gain: `NVRM_EVENT_WAIT=1`; forcing GPU rasterization/zero-copy made it worse. Not tried: changing the driver's texture upload path.
 
-**22.3 Switching desktops from the top of Mission Control is smoother than before but not 144 fps.** Measured about 65-75 frames/s with a few apps open (target 144), with 20-40 ms hitches. A 13 s profile showed ~60% of the time in Apple's CoreAnimation on the CPU (one Ryzen 3600 thread) and ~40% in the driver.
-- Tried: the sysctl fix (item 9, a big improvement for Dock switching), host pages share (item 21), surface import cache (item 5), DOCP 3200 MHz (no effect on this, no harm either). "Reduce Motion" gave a better median but a 928 ms stall, so it was reverted.
+**21.3 Switching desktops from the top of Mission Control is smoother than before but not 144 fps.** Measured about 65-75 frames/s with a few apps open (target 144), with 20-40 ms hitches. A 13 s profile showed ~60% of the time in Apple's CoreAnimation on the CPU (one Ryzen 3600 thread) and ~40% in the driver.
+- Tried: the sysctl fix (item 9, a big improvement for Dock switching), host pages share (item 20), surface import cache (item 5), DOCP 3200 MHz (no effect on this, no harm either). "Reduce Motion" gave a better median but a 928 ms stall, so it was reverted.
 - Not solved: the remaining cost is mostly Apple's CPU code, plus the driver's synchronous upload for WindowServer surfaces.
 
-**22.4 Why the BAR1 hang stopped is not fully proven.** Blocking the NVMe drive fixed it (item 13), but we did not isolate which of the three changes (NVMe block, Global C-state off, PSU idle setting) did it, or whether the real cause is Windows Fast Startup, SSD firmware or NVMeFix.
+**21.4 Why the BAR1 hang stopped is not fully proven.** Blocking the NVMe drive fixed it (item 13), but we did not isolate which of the three changes (NVMe block, Global C-state off, PSU idle setting) did it, or whether the real cause is Windows Fast Startup, SSD firmware or NVMeFix.
 
-**22.5 Inconclusive tests.** `NVMTL_ASYNC_SURFACE_UPLOAD=1` and `NVRM_610_BOOST=hold` for WindowServer. The first desktop-switching test was wrong (it did not click the top-bar desktops), so the conclusion was withdrawn. The valid method is in item 19. Retesting needs one reboot per variant.
+**21.5 Inconclusive tests.** `NVMTL_ASYNC_SURFACE_UPLOAD=1` and `NVRM_610_BOOST=hold` for WindowServer. The first desktop-switching test was wrong (it did not click the top-bar desktops), so the conclusion was withdrawn. The valid method is in item 18. Retesting needs one reboot per variant.
 
-**22.6 The Windows NVMe drive is invisible in macOS.** This is the price of the item 13 fix. Reading Windows files from macOS is not possible while the block is on.
+**21.6 The Windows NVMe drive is invisible in macOS.** This is the price of the item 13 fix. Reading Windows files from macOS is not possible while the block is on.
 
-**22.7 No Neural Engine on a Hackintosh.** Features that use it fall back to the CPU: Live Text analysis (`mediaanalysisd`) and Quick Look on video. We disabled them (items 11 and 15). They have no GPU/driver fix.
+**21.7 No Neural Engine on a Hackintosh.** Features that use it fall back to the CPU: Live Text analysis (`mediaanalysisd`) and Quick Look on video. We disabled them (items 11 and 15). They have no GPU/driver fix.
 
-**22.8 iPhone Mirroring does not work.** The Mirroring app asks for the Mac password, then shows "Unable to connect to iPhone". Handoff and Continuity work (item 1), so the iPhone, Bluetooth and Wi-Fi links are fine.
+**21.8 iPhone Mirroring does not work.** The Mirroring app asks for the Mac password, then shows "Unable to connect to iPhone". Handoff and Continuity work (item 1), so the iPhone, Bluetooth and Wi-Fi links are fine.
 - Tried: checking that Bluetooth is on in the iPhone (fixed Continuity, did not fix Mirroring); comparing AirportItlwm with ForbiddenItlwm (no report of Mirroring working on either, and an open ForbiddenItlwm issue about Screen Mirroring).
 - Likely cause (not proven): the feature may need Apple hardware or Secure Enclave support that a Hackintosh does not have. We did not find a Hackintosh report of it working.
 - Status: unsolved.

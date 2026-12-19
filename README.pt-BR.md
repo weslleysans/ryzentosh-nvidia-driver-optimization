@@ -51,12 +51,11 @@ Regras de segurança:
 14. [DOCP/XMP na BIOS (RAM de 2400 para 3200 MHz)](#14-docpxmp-na-bios-ram-de-2400-para-3200-mhz)
 15. [Parar o `mediaanalysisd` (analise de fotos martelando o disco e a CPU)](#15-parar-o-mediaanalysisd-analise-de-fotos-martelando-o-disco-e-a-cpu)
 16. [OBS: desligar a previa](#16-obs-desligar-a-previa)
-17. [Tempo do menu do OpenCore (5 -> 10 s)](#17-tempo-do-menu-do-opencore-5---10-s)
-18. [TRIM no SSD SATA (APLICADO e conferido: TRIM Support = Yes)](#18-trim-no-ssd-sata-aplicado-e-conferido-trim-support--yes)
-19. [Testado e DESCARTADO (para nao perder tempo)](#19-testado-e-descartado-para-nao-perder-tempo)
-20. [Chrome em sites WebGL pesados (ex.: landonorris.com)](#20-chrome-em-sites-webgl-pesados-ex-landonorriscom)
-21. [Mission Control, trocar de mesa e janelas com CPU alta (WindowServer)](#21-mission-control-trocar-de-mesa-e-janelas-com-cpu-alta-windowserver)
-22. [Problemas conhecidos: o que testamos, o que tentamos e o que continua sem solução](#22-problemas-conhecidos-o-que-testamos-o-que-tentamos-e-o-que-continua-sem-solução)
+17. [TRIM no SSD SATA (APLICADO e conferido: TRIM Support = Yes)](#17-trim-no-ssd-sata-aplicado-e-conferido-trim-support--yes)
+18. [Testado e DESCARTADO (para nao perder tempo)](#18-testado-e-descartado-para-nao-perder-tempo)
+19. [Chrome em sites WebGL pesados (ex.: landonorris.com)](#19-chrome-em-sites-webgl-pesados-ex-landonorriscom)
+20. [Mission Control, trocar de mesa e janelas com CPU alta (WindowServer)](#20-mission-control-trocar-de-mesa-e-janelas-com-cpu-alta-windowserver)
+21. [Problemas conhecidos: o que testamos, o que tentamos e o que continua sem solução](#21-problemas-conhecidos-o-que-testamos-o-que-tentamos-e-o-que-continua-sem-solução)
 
 ---
 
@@ -84,7 +83,7 @@ Regras de segurança:
 
 **Handoff e Continuidade (com iPhone):**
 - **Funcionam:** Handoff e Continuidade. Precisam do **Bluetooth do iPhone LIGADO**. Com ele desligado a Continuidade parecia quebrada; ligar resolveu.
-- **NÃO funcionam:** AirDrop (o AirportItlwm não implementa o AWDL; o ForbiddenItlwm diz ter, e não adotamos), Instant Hotspot, Câmera de Continuidade e o **Espelhamento do iPhone** (veja 22.8).
+- **NÃO funcionam:** AirDrop (o AirportItlwm não implementa o AWDL; o ForbiddenItlwm diz ter, e não adotamos), Instant Hotspot, Câmera de Continuidade e o **Espelhamento do iPhone** (veja 21.8).
 
 ## 2. Chrome travando: ligar a aceleração de hardware
 **Sintoma:** rolagem e abas do Chrome engasgam; WebGL "não suportado".
@@ -145,7 +144,7 @@ sudo pmset -a sleep 10 displaysleep 10 disksleep 10 powernap 1 standby 1 autopow
 **Sintoma:** trocar de mesa/Mission Control ainda usa CPU para criar texturas a cada quadro.
 **Causa:** o WindowServer importa a mesma superfície várias vezes. A chave `NVMTL_SURF_IMPORT_CACHE`
 (desligada por padrão, o autor pede que se meça a captura de tela antes) guarda as importações.
-**Correção** (reiniciar depois; faça o item 21 antes para existir o bloco "my settings"):
+**Correção** (reiniciar depois; faça o item 20 antes para existir o bloco "my settings"):
 ```bash
 sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf /Library/GPUBundles/nvmtl/nvrm610.conf.antes-importcache
 sudo python3 - <<'EOF'
@@ -276,13 +275,10 @@ Se o Chrome mostrar "Context Lost" e a pagina ficar em branco: confira se a acel
 ## 16. OBS: desligar a previa
 **Sintoma:** OBS parado gastava ~50% do WindowServer. **Correcao:** com o OBS fechado, em `~/Library/Application Support/obs-studio/user.ini` colocar `PreviewEnabled=false` (faca copia antes). **Resultado:** WindowServer ~50% -> ~31%. **Desfazer:** voltar para `true`.
 
-## 17. Tempo do menu do OpenCore (5 -> 10 s)
-`Misc > Boot > Timeout = 10`, para dar tempo de escolher a opcao. **Desfazer:** voltar para 5 (ou o backup do `config.plist`).
-
-## 18. TRIM no SSD SATA (APLICADO e conferido: TRIM Support = Yes)
+## 17. TRIM no SSD SATA (APLICADO e conferido: TRIM Support = Yes)
 O macOS mostra "TRIM Support: No" em SSDs que nao reconhece. `sudo trimforce enable` liga o TRIM e **reinicia o Mac sozinho**. Ganho: o SSD mantem a velocidade de escrita com o tempo. Risco pequeno: firmware ruim de SSD barato pode dar problema; confira relatos do seu modelo antes. **Desfazer:** `sudo trimforce disable`.
 
-## 19. Testado e DESCARTADO (para nao perder tempo)
+## 18. Testado e DESCARTADO (para nao perder tempo)
 - **VRR/FreeSync** (`nvfbvrr=1`): desfeito, nao ajuda.
 - **Upload assincrono de superficie** (`NVMTL_ASYNC_SURFACE_UPLOAD=1`) e **boost da GPU em `hold`** (`NVRM_610_BOOST=hold`): sem ganho comprovado no WindowServer (o teste inicial estava errado; nao concluido). Nao mantidos.
 - **`NVRM_EVENT_WAIT=1`** no Chrome: sem ganho claro; a variacao entre medicoes (2,5% a 15% de quadros lentos) e maior que a diferenca entre variantes.
@@ -290,17 +286,17 @@ O macOS mostra "TRIM Support: No" em SSDs que nao reconhece. `sudo trimforce ena
 - **Remover argumentos AMFI** e **trocar o Wi-Fi para `itlwm`**: nao fazer (AirportItlwm funciona).
 - **Metodo de teste correto da troca de mesa pelo topo:** abrir o Mission Control e CLICAR nas miniaturas das mesas no topo (nao arrastar de lado, nem alternar ctrl+seta), contando os quadros por segundo do WindowServer (`debug.nvaccel_iop_flips`).
 
-## 20. Chrome em sites WebGL pesados (ex.: landonorris.com)
+## 19. Chrome em sites WebGL pesados (ex.: landonorris.com)
 **Sintoma:** o site engasga ao rolar, principalmente logo depois de carregar. No Windows, com o mesmo PC, ele fica fluido. Medido com um contador de quadros e rolagem real com a roda do mouse: de 2,5% a 15% dos quadros ficam acima de 20 ms (mediana 7 ms; a variação entre medições é grande).
 **O que foi encontrado (perfil do processo de GPU do Chrome):**
 - A thread de execução do driver (`nvmtl.execution`) fica ~79% ocupada esperando a GPU terminar cada envio (espera ativa na fence, `vk_common_WaitForFences`).
 - A thread principal do processo de GPU fica ~52% ocupada copiando texturas escritas pela CPU em IOSurfaces (`setFragmentTexture` -> `nvmtlSurfaceIn`).
 - O processo de GPU inteiro usa ~160% de CPU nesse site.
 **O que PIOROU (não faça):** forçar rasterização por GPU e zero-copy com `--enable-gpu-rasterization --ignore-gpu-blocklist --enable-zero-copy` aumentou para 53-72 quadros acima de 20 ms e causou uma trava de 687 ms. A aceleração de hardware já estava ligada, então o custo de CPU é o envio de texturas do driver, e não uma opção do Chrome.
-**O que não ajudou:** `NVRM_EVENT_WAIT=1` e as outras chaves do `nvrm610.conf` testadas (item 19). `NVMTL_NO_BINDLESS=1` quebra o Chrome (item 12).
+**O que não ajudou:** `NVRM_EVENT_WAIT=1` e as outras chaves do `nvrm610.conf` testadas (item 18). `NVMTL_NO_BINDLESS=1` quebra o Chrome (item 12).
 **Conclusão:** o gargalo está no driver (espera pela GPU e cópia de texturas pela CPU), e não numa configuração. Dica: feche as abas WebGL que não usa.
 
-## 21. Mission Control, trocar de mesa e janelas com CPU alta (WindowServer)
+## 20. Mission Control, trocar de mesa e janelas com CPU alta (WindowServer)
 **Sintoma:** Mission Control e animações travam; WindowServer chega a 53-63% de CPU.
 **Causa:** o WindowServer espera cada textura ser enviada de forma síncrona. O driver tem uma chave
 desligada por padrão que reduz esse custo.
@@ -323,29 +319,29 @@ sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf.antes-hostpages /Library/GPUBundl
 ```
 **Resultado:** Mission Control 53-63% → 25-28% de CPU do WindowServer. Menu e Mission Control bem mais fluidos.
 
-## 22. Problemas conhecidos: o que testamos, o que tentamos e o que continua sem solução
+## 21. Problemas conhecidos: o que testamos, o que tentamos e o que continua sem solução
 Estes problemas **não estão resolvidos**. Cada um mostra o que foi medido e o que foi tentado, para você não repetir. Ideias e resultados são bem-vindos.
 
-**22.1 O igloo.inc perde o contexto WebGL (bug do driver).** Cerca de 2 s depois de carregar, a GPU dá falha (`channel FAULTED`, `MMU fault addr 0x0 type FAULT_PDE`), o processo de GPU reinicia e o Chrome bloqueia o WebGL da página ("caused context loss and was blocked"). Reproduzido 5 de 5 vezes num perfil limpo do Chrome.
+**21.1 O igloo.inc perde o contexto WebGL (bug do driver).** Cerca de 2 s depois de carregar, a GPU dá falha (`channel FAULTED`, `MMU fault addr 0x0 type FAULT_PDE`), o processo de GPU reinicia e o Chrome bloqueia o WebGL da página ("caused context loss and was blocked"). Reproduzido 5 de 5 vezes num perfil limpo do Chrome.
 - Encontrado: o dispatch que falha é o kernel de compute `fixIndexBuffer` do ANGLE (os dois anteriores terminam); um slot usado pelo shader não está ligado, então o endereço é 0. O uso de GPU e VRAM estava baixo, então não é carga nem memória.
 - Tentado, todos ainda falham: `NVMTL_FC_SPEC`, `ASYNC_COMMIT=0`, `NO_BUFREUSE=1`, `GSUB_HOSTPTR_LIFT=0`, `RES2_WS=0`, `ZERO_FILL=0`, `GSUB_INFLIGHT=1`, `ARGBUF_SAMPLERS=1`. O `NVMTL_NO_BINDLESS=1` mostra "0 faults" só porque o Chrome morre antes (`vkCreateGraphicsPipelines` falha). O ANGLE sobre Vulkan não é permitido no Chrome do Mac. O lldb e o dtrace não pegaram a chamada que falha.
 - Situação: precisa de correção no driver (o slot de descritor sem ligação no `fixIndexBuffer`). Nenhuma issue do NullMoth cita igloo ou `fixIndexBuffer`.
 
-**22.2 O Chrome engasga em sites WebGL pesados (landonorris.com).** Veja o item 20. O driver espera a fence da GPU e copia texturas escritas pela CPU. Tentado e sem ganho: `NVRM_EVENT_WAIT=1`; forçar rasterização por GPU/zero-copy piorou. Não tentado: mudar o caminho de envio de texturas do driver.
+**21.2 O Chrome engasga em sites WebGL pesados (landonorris.com).** Veja o item 19. O driver espera a fence da GPU e copia texturas escritas pela CPU. Tentado e sem ganho: `NVRM_EVENT_WAIT=1`; forçar rasterização por GPU/zero-copy piorou. Não tentado: mudar o caminho de envio de texturas do driver.
 
-**22.3 Trocar de mesa pelo topo do Mission Control melhorou, mas não chega a 144 fps.** Medi cerca de 65-75 quadros/s com poucos apps abertos (meta 144), com soluços de 20-40 ms. Um perfil de 13 s mostrou ~60% do tempo no CoreAnimation da Apple, na CPU (uma thread do Ryzen 3600), e ~40% no driver.
-- Tentado: o sysctl (item 9, grande melhora na troca pelo Dock), host pages share (item 21), cache de importação (item 5), DOCP 3200 MHz (sem efeito nisso, e sem prejuízo). "Reduzir movimento" melhorou a mediana mas causou uma trava de 928 ms, e foi desfeito.
+**21.3 Trocar de mesa pelo topo do Mission Control melhorou, mas não chega a 144 fps.** Medi cerca de 65-75 quadros/s com poucos apps abertos (meta 144), com soluços de 20-40 ms. Um perfil de 13 s mostrou ~60% do tempo no CoreAnimation da Apple, na CPU (uma thread do Ryzen 3600), e ~40% no driver.
+- Tentado: o sysctl (item 9, grande melhora na troca pelo Dock), host pages share (item 20), cache de importação (item 5), DOCP 3200 MHz (sem efeito nisso, e sem prejuízo). "Reduzir movimento" melhorou a mediana mas causou uma trava de 928 ms, e foi desfeito.
 - Não resolvido: o custo que sobra é principalmente código da Apple na CPU, mais o envio síncrono do driver para as superfícies do WindowServer.
 
-**22.4 Não está totalmente provado por que o travamento no BAR1 parou.** Bloquear o NVMe resolveu (item 13), mas não isolamos qual das três mudanças (bloqueio do NVMe, Global C-state desligado, ajuste de ociosidade da fonte) foi, nem se a causa real é o Fast Startup do Windows, o firmware do SSD ou o NVMeFix.
+**21.4 Não está totalmente provado por que o travamento no BAR1 parou.** Bloquear o NVMe resolveu (item 13), mas não isolamos qual das três mudanças (bloqueio do NVMe, Global C-state desligado, ajuste de ociosidade da fonte) foi, nem se a causa real é o Fast Startup do Windows, o firmware do SSD ou o NVMeFix.
 
-**22.5 Testes inconclusivos.** `NVMTL_ASYNC_SURFACE_UPLOAD=1` e `NVRM_610_BOOST=hold` no WindowServer. O primeiro teste de troca de mesa estava errado (não clicava nas mesas da barra do topo), então a conclusão foi retirada. O método válido está no item 19. Para refazer, é preciso um reboot por variante.
+**21.5 Testes inconclusivos.** `NVMTL_ASYNC_SURFACE_UPLOAD=1` e `NVRM_610_BOOST=hold` no WindowServer. O primeiro teste de troca de mesa estava errado (não clicava nas mesas da barra do topo), então a conclusão foi retirada. O método válido está no item 18. Para refazer, é preciso um reboot por variante.
 
-**22.6 O NVMe do Windows fica invisível no macOS.** É o preço da correção do item 13. Enquanto o bloqueio estiver ligado, não dá para ler arquivos do Windows pelo macOS.
+**21.6 O NVMe do Windows fica invisível no macOS.** É o preço da correção do item 13. Enquanto o bloqueio estiver ligado, não dá para ler arquivos do Windows pelo macOS.
 
-**22.7 Hackintosh não tem Neural Engine.** Recursos que o usam caem para a CPU: a análise do Texto ao Vivo (`mediaanalysisd`) e o Quick Look em vídeo. Desligamos os dois (itens 11 e 15). Não há correção de GPU/driver para isso.
+**21.7 Hackintosh não tem Neural Engine.** Recursos que o usam caem para a CPU: a análise do Texto ao Vivo (`mediaanalysisd`) e o Quick Look em vídeo. Desligamos os dois (itens 11 e 15). Não há correção de GPU/driver para isso.
 
-**22.8 O Espelhamento do iPhone não funciona.** O app pede a senha do Mac e depois mostra "Não é possível conectar ao iPhone". O Handoff e a Continuidade funcionam (item 1), então a ligação com o iPhone, o Bluetooth e o Wi-Fi estão bons.
+**21.8 O Espelhamento do iPhone não funciona.** O app pede a senha do Mac e depois mostra "Não é possível conectar ao iPhone". O Handoff e a Continuidade funcionam (item 1), então a ligação com o iPhone, o Bluetooth e o Wi-Fi estão bons.
 - Tentado: conferir o Bluetooth ligado no iPhone (resolveu a Continuidade, não o Espelhamento); comparar o AirportItlwm com o ForbiddenItlwm (nenhum relato do Espelhamento funcionando em nenhum dos dois, e há uma issue aberta do ForbiddenItlwm sobre Screen Mirroring).
 - Causa provável (não provada): o recurso pode exigir hardware Apple ou suporte do Secure Enclave que o Hackintosh não tem. Não achamos relato de Hackintosh em que funcione.
 - Situação: sem solução.
