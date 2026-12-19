@@ -21,7 +21,7 @@ on **macOS Tahoe 26**, using the community **NullMoth NVIDIA driver**.
 | SSD (macOS) | Pichau PG512X, 512 GB SATA |
 | RAM | 4x8 GB DDR4 (DOCP 3200 MHz) |
 | Boot | OpenCore |
-| Wi-Fi / Bluetooth | Intel AX200 (Wi-Fi 6 + Bluetooth), driver ForbiddenItlwm 0.8.0-alpha.1 + BTLEAdvFixup 0.9.14 |
+| Wi-Fi / Bluetooth | Intel AX200 (Wi-Fi 6 + Bluetooth), driver [ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm) 0.8.0-alpha.1 + BTLEAdvFixup 0.9.14 |
 | Phone | iPhone 15 Pro (iPhone16,1), iOS 27.2.1 |
 | Display | 1080p @ 144 Hz |
 
@@ -62,9 +62,9 @@ Safety rules:
 | What we tried | Result |
 |---|---|
 | `itlwm.kext` 2.3.0 (the one shipped in the NullMoth 1401 EFI) | **Kernel panic in the network stack** (`soreceive`). Kept disabled (`Enabled = false`). |
-| `itlwm` 2.3.0 rebuilt with the double-free fix (PR #1078 of OpenIntelWireless/itlwm) + the HeliPort app | **The Mac stopped booting** (stuck right after the `placing BAR1` line). Reverted. Later we saw the same panic type in boots before this attempt, so it may not have been the only cause, but do not repeat it. |
-| AirportItlwm 2.4.0-alpha (`laobamac/itlwm`) + boot-arg `itlwm_he=1` | Wi-Fi, Bluetooth and Handoff worked. **No AWDL**: AirDrop, Continuity Camera and Instant Hotspot did not. Replaced by the item below. |
-| **ForbiddenItlwm 0.8.0-alpha.1** (`retropineaple/ForbiddenItlwm`) + BTLEAdvFixup 0.9.14 | **WORKED. This is what we use.** An AirportItlwm fork with AWDL. |
+| `itlwm` 2.3.0 rebuilt with the double-free fix (PR #1078 of [OpenIntelWireless/itlwm](https://github.com/OpenIntelWireless/itlwm)) + the HeliPort app | **The Mac stopped booting** (stuck right after the `placing BAR1` line). Reverted. Later we saw the same panic type in boots before this attempt, so it may not have been the only cause, but do not repeat it. |
+| AirportItlwm 2.4.0-alpha ([`laobamac/itlwm`](https://github.com/laobamac/itlwm)) + boot-arg `itlwm_he=1` | Wi-Fi, Bluetooth and Handoff worked. **No AWDL**: AirDrop, Continuity Camera and Instant Hotspot did not. Replaced by the item below. |
+| **ForbiddenItlwm 0.8.0-alpha.1** ([`retropineaple/ForbiddenItlwm`](https://github.com/retropineaple/ForbiddenItlwm)) + BTLEAdvFixup 0.9.14 (shipped in the same [releases](https://github.com/retropineaple/ForbiddenItlwm/releases)) | **WORKED. This is what we use.** An AirportItlwm fork with AWDL. |
 
 **What works with ForbiddenItlwm** (macOS Tahoe 26.7.4, build 25G429, AX200):
 - Wi-Fi 6 (802.11ax, 5 GHz, 160 MHz) through macOS's own Wi-Fi stack, with the Wi-Fi menu and no extra app.
@@ -345,6 +345,13 @@ These problems are **not fixed**. Each one lists what was measured and what was 
 - Measured: Photo Booth does start the stream (the agent receives ~30 frames/s), but its own Core Image rendering fails: about 490 `-[CIContext(CIRenderDestination) _startTaskToRender:...] The destination is nil` errors.
 - Ruled out: the camera and network (other apps work), the decoder fix, and OpenGL (an OpenGL-on-Metal context, a Core Image context on it, and IOSurface textures in BGRA, `2vuy` and `yuvs` all work in a test program). The frames are `2vuy` 1920x1080 with an IOSurface, which is normal.
 - Status: unsolved; looks like a rendering problem inside Photo Booth on this GPU stack. Low priority since other apps work.
+
+## Credits
+This guide only documents how we set things up and what we measured. The hard work was done by others:
+- **[ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)** and **BTLEAdvFixup** (AWDL, AirDrop, Instant Hotspot and Continuity Camera over Intel Wi-Fi), by `retropineaple` and contributors. GPL-2.0.
+- **[itlwm / AirportItlwm](https://github.com/OpenIntelWireless/itlwm)** by OpenIntelWireless, and the AirportItlwm fork by [laobamac](https://github.com/laobamac/itlwm). GPL-2.0.
+- **[IntelBluetoothFirmware](https://github.com/OpenIntelWireless/IntelBluetoothFirmware)** (OpenIntelWireless) and **[Lilu](https://github.com/acidanthera/Lilu)** (Acidanthera).
+- **[NullMoth NVIDIA driver](https://github.com/nullmoth/nvidia-macos-driver)** (see the top of this guide).
 
 ## License
 This guide and the scripts in `scripts/` are licensed under [CC BY 4.0](LICENSE). You may copy and adapt them, as long as you give credit. The NullMoth driver is **not** part of this repository and keeps its own license.

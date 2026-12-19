@@ -21,7 +21,7 @@ no **macOS Tahoe 26**, usando o **driver NVIDIA da comunidade NullMoth**.
 | SSD (macOS) | Pichau PG512X, 512 GB SATA |
 | RAM | 4x8 GB DDR4 (DOCP 3200 MHz) |
 | Boot | OpenCore |
-| Wi-Fi / Bluetooth | Intel AX200 (Wi-Fi 6 + Bluetooth), driver ForbiddenItlwm 0.8.0-alpha.1 + BTLEAdvFixup 0.9.14 |
+| Wi-Fi / Bluetooth | Intel AX200 (Wi-Fi 6 + Bluetooth), driver [ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm) 0.8.0-alpha.1 + BTLEAdvFixup 0.9.14 |
 | Celular | iPhone 15 Pro (iPhone16,1), iOS 27.2.1 |
 | Monitor | 1080p @ 144 Hz |
 
@@ -63,8 +63,8 @@ Regras de segurança:
 |---|---|
 | `itlwm.kext` 2.3.0 (o que vem no EFI 1401 do NullMoth) | **Kernel panic na pilha de rede** (`soreceive`). Mantido desligado (`Enabled = false`). |
 | `itlwm` 2.3.0 recompilado com a correção do double free (PR #1078 do OpenIntelWireless/itlwm) + app HeliPort | **O Mac parou de iniciar** (travou logo depois da linha `placing BAR1`). Revertido. Depois vimos o mesmo tipo de panic em boots anteriores, então talvez não fosse a única causa, mas não repita. |
-| AirportItlwm 2.4.0-alpha (`laobamac/itlwm`) + boot-arg `itlwm_he=1` | Wi-Fi, Bluetooth e Handoff funcionaram. **Sem AWDL**: AirDrop, Câmera de Continuidade e Instant Hotspot não funcionaram. Substituído pelo item abaixo. |
-| **ForbiddenItlwm 0.8.0-alpha.1** (`retropineaple/ForbiddenItlwm`) + BTLEAdvFixup 0.9.14 | **FUNCIONOU. É o que usamos.** Um fork do AirportItlwm com AWDL. |
+| AirportItlwm 2.4.0-alpha ([`laobamac/itlwm`](https://github.com/laobamac/itlwm)) + boot-arg `itlwm_he=1` | Wi-Fi, Bluetooth e Handoff funcionaram. **Sem AWDL**: AirDrop, Câmera de Continuidade e Instant Hotspot não funcionaram. Substituído pelo item abaixo. |
+| **ForbiddenItlwm 0.8.0-alpha.1** ([`retropineaple/ForbiddenItlwm`](https://github.com/retropineaple/ForbiddenItlwm)) + BTLEAdvFixup 0.9.14 (vem nos mesmos [releases](https://github.com/retropineaple/ForbiddenItlwm/releases)) | **FUNCIONOU. É o que usamos.** Um fork do AirportItlwm com AWDL. |
 
 **O que funciona com o ForbiddenItlwm** (macOS Tahoe 26.7.4, build 25G429, AX200):
 - Wi-Fi 6 (802.11ax, 5 GHz, 160 MHz) pela pilha de Wi-Fi do próprio macOS, com o menu Wi-Fi e sem app extra.
@@ -354,6 +354,13 @@ Estes problemas **não estão resolvidos**. Cada um mostra o que foi medido e o 
 - Medido: o Photo Booth inicia o stream (o agente recebe ~30 quadros/s), mas o próprio Core Image dele falha ao desenhar: cerca de 490 erros `-[CIContext(CIRenderDestination) _startTaskToRender:...] The destination is nil`.
 - Descartado: a câmera e a rede (outros apps funcionam), a correção do decodificador e o OpenGL (um contexto OpenGL sobre Metal, um contexto Core Image sobre ele e texturas IOSurface em BGRA, `2vuy` e `yuvs` funcionam num programa de teste). Os quadros são `2vuy` 1920x1080 com IOSurface, o que é normal.
 - Status: sem solução; parece um problema de renderização dentro do Photo Booth nesta pilha de GPU. Baixa prioridade, pois os outros apps funcionam.
+
+## Créditos
+Este guia só documenta como configuramos tudo e o que medimos. O trabalho difícil foi feito por outras pessoas:
+- **[ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)** e **BTLEAdvFixup** (AWDL, AirDrop, Instant Hotspot e Câmera de Continuidade com Wi-Fi Intel), por `retropineaple` e colaboradores. GPL-2.0.
+- **[itlwm / AirportItlwm](https://github.com/OpenIntelWireless/itlwm)** da OpenIntelWireless, e o fork do AirportItlwm de [laobamac](https://github.com/laobamac/itlwm). GPL-2.0.
+- **[IntelBluetoothFirmware](https://github.com/OpenIntelWireless/IntelBluetoothFirmware)** (OpenIntelWireless) e **[Lilu](https://github.com/acidanthera/Lilu)** (Acidanthera).
+- **[Driver NVIDIA do NullMoth](https://github.com/nullmoth/nvidia-macos-driver)** (veja o início deste guia).
 
 ## Licença
 Este guia e os scripts de `scripts/` usam a licença [CC BY 4.0](LICENSE). Você pode copiar e adaptar, desde que dê o crédito. O driver do NullMoth **não** faz parte deste repositório e mantém a licença dele.
