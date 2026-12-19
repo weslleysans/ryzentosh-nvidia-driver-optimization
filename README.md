@@ -53,6 +53,7 @@ Safety rules:
 14. [Turn on TRIM on a generic SATA SSD](#14-turn-on-trim-on-a-generic-sata-ssd)
 15. [Tested and DISCARDED (to save you time)](#15-tested-and-discarded-to-save-you-time)
 16. [Known issues: what we tested, what we tried, and what is still unsolved](#16-known-issues-what-we-tested-what-we-tried-and-what-is-still-unsolved)
+17. [Virtualization on an AMD Ryzen (Android emulator, Hypervisor.framework with AMDZenHV)](#17-virtualization-on-an-amd-ryzen-android-emulator-hypervisorframework-with-amdzenhv)
 
 ---
 
@@ -361,11 +362,23 @@ These problems are **not fixed**. Each one lists what was measured and what was 
 - Ruled out: the camera and network (other apps work), the decoder fix, and OpenGL (an OpenGL-on-Metal context, a Core Image context on it, and IOSurface textures in BGRA, `2vuy` and `yuvs` all work in a test program). The frames are `2vuy` 1920x1080 with an IOSurface, which is normal.
 - Status: unsolved; looks like a rendering problem inside Photo Booth on this GPU stack. Low priority since other apps work.
 
+## 17. Virtualization on an AMD Ryzen (Android emulator, Hypervisor.framework with AMDZenHV)
+**Symptom:** the Android emulator fails with `HVF error: HV_ERROR`, and in software mode (`-accel off`) it is unusable (it did not finish booting in over 4 minutes). **Cause:** on AMD CPUs macOS reports `kern.hv_support: 0`, because Apple's Hypervisor.framework only supports Intel VT-x.
+**Fix:** the kext **AMDZenHV** (project [Dino-VN/AMDZen](https://github.com/Dino-VN/AMDZen), v0.0.4) implements AMD-V (SVM) with nested paging for Hypervisor.framework. It needs no boot-arg.
+1. Copy `AMDZenHV.kext` to `EFI/OC/Kexts/`.
+2. In `config.plist`, add an entry under Kernel > Add: `BundlePath` `AMDZenHV.kext`, `ExecutablePath` `Contents/MacOS/AMDZenHV`, `PlistPath` `Contents/Info.plist`, `Arch` `x86_64`, `MinKernel` `20.0.0`, `Enabled` true.
+3. Reboot and check: `sysctl kern.hv_support kern.amdzenhv.status` must print `1` and `active`.
+
+**Measured result (Ryzen 5 3600, macOS 26.7.4):** `kern.hv_support` went from 0 to 1 and the Android emulator (Pixel 7, Android 36, x86_64) boots with hardware acceleration in about 50-105 s, instead of never finishing in software mode.
+**Limits we saw:** the project reports tests on a Zen 3 (Ryzen 7 5700X); we confirmed it on a Zen 2. In our tests the emulator option `-gpu host` crashed the emulator (SIGILL inside `libgfxstream_backend.dylib`), so do not assume every GPU mode works. We tested the kext from a separate test USB first; do the same before putting it on your main EFI.
+**How to undo:** delete the config entry (or set `Enabled` to false) and remove the kext, then reboot.
+
 ## Credits
 This guide only documents how we set things up and what we measured. The hard work was done by others:
 - **[ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)** and **BTLEAdvFixup** (AWDL, AirDrop, Instant Hotspot and Continuity Camera over Intel Wi-Fi), by `retropineaple` and contributors. GPL-2.0.
 - **[itlwm / AirportItlwm](https://github.com/OpenIntelWireless/itlwm)** by OpenIntelWireless, and the AirportItlwm fork by [laobamac](https://github.com/laobamac/itlwm). GPL-2.0.
 - **[IntelBluetoothFirmware](https://github.com/OpenIntelWireless/IntelBluetoothFirmware)** (OpenIntelWireless) and **[Lilu](https://github.com/acidanthera/Lilu)** (Acidanthera).
+- **[AMDZenHV (AMDZen)](https://github.com/Dino-VN/AMDZen)** by Dino-VN (AMD-V for Hypervisor.framework, item 17).
 - **[NullMoth NVIDIA driver](https://github.com/nullmoth/nvidia-macos-driver)** (see the top of this guide).
 
 ## License
