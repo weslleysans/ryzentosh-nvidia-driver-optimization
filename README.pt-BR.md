@@ -157,6 +157,13 @@ EOF
 **Como desfazer:** feche o Chrome e `cp "…/Local State.antes-hwaccel" "…/Local State"`.
 **Resultado:** rolagem de página simples a ~140 fps (mediana 6,9 ms); WebGL2 e WebGPU funcionam.
 
+**O Chrome volta a ficar lento depois de um tempo (volta sozinho para a renderização por software).** Mesmo com a aceleração ligada, se o processo de GPU do Chrome cai umas 3 vezes (aqui acontece em páginas WebGL pesadas, itens 11 e 16.1), o Chrome desiste da GPU **até ser reiniciado** e passa a rodar com `--use-gl=disabled` / `--disable-gpu-compositing`. Aí toda página fica em ~16 fps (quadros de 62 ms), até um quadrado de 20 px andando numa página em branco. Para conferir:
+```bash
+ps -Ao command | grep 'type=gpu-process' | grep -v grep | grep -o -E 'gpu-recent-crash-count=[0-9]+|use-gl=disabled'
+```
+Se aparecer `use-gl=disabled`, é isso. **Correção:** abrir o Chrome sempre com `--disable-gpu-process-crash-limit`, para o processo de GPU reiniciar a cada queda em vez de ser desligado. O macOS não tem lugar fixo para flags do Chrome, então o `scripts/chrome-gpu/install.sh` cria um app lançador pequeno (`~/Applications/Chrome (GPU fixa).app`) que abre o Chrome normal com a flag; abra o Chrome por ele (e coloque no Dock). Nada dentro do Chrome.app é alterado. Para desfazer: `scripts/chrome-gpu/uninstall.sh`.
+**Medido** (Chrome isolado, perfil temporário, matando o processo de GPU 4 vezes): sem a flag termina em `use-gl=disabled` a 16,8 fps; com a flag continua a 144 fps com a GPU ligada. Um site real com mapa mental pesado foi de 16 para 144 fps parado e 139 fps arrastando, sem alterar o site.
+
 ## 4. Abrir apps mais rápido (dylib do Vulkan sem 2.964 "binds" inúteis)
 **Sintoma:** todo app que usa Metal demora ~0,5 s a mais para abrir.
 **Causa:** `libvulkan_nouveau.dylib` tem 3.014 binds, dos quais 2.964 são símbolos fracos "flat namespace" que

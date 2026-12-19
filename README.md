@@ -156,6 +156,13 @@ PY
 **How to undo:** quit Chrome and `cp ".../Local State.before-hwaccel" ".../Local State"`.
 **Result:** plain page scrolling at ~140 fps (median 6.9 ms); WebGL2 and WebGPU work.
 
+**Chrome becomes slow again after a while (silent fall back to software rendering).** Even with acceleration on, if the Chrome GPU process crashes about 3 times (here it happens on heavy WebGL pages, item 11 and 16.1), Chrome gives up on the GPU **until it is restarted** and shows `--use-gl=disabled` / `--disable-gpu-compositing`. Then every page runs at ~16 fps (62 ms frames), even a 20 px square moving on a blank page. Check:
+```bash
+ps -Ao command | grep 'type=gpu-process' | grep -v grep | grep -o -E 'gpu-recent-crash-count=[0-9]+|use-gl=disabled'
+```
+If it prints `use-gl=disabled`, that is it. **Fix:** always start Chrome with `--disable-gpu-process-crash-limit`, so the GPU process restarts after each crash instead of being turned off. macOS has no permanent place for Chrome flags, so `scripts/chrome-gpu/install.sh` creates a small launcher app (`~/Applications/Chrome (GPU fixa).app`) that runs the normal Chrome with the flag; open Chrome from it (and put it in the Dock). Nothing inside Chrome.app is changed. Undo: `scripts/chrome-gpu/uninstall.sh`.
+**Measured** (isolated Chrome, temporary profile, killing the GPU process 4 times): without the flag it ends in `use-gl=disabled` at 16.8 fps; with the flag it stays at 144 fps with the GPU on. A real site with a heavy mind map went from 16 to 144 fps idle and 139 fps while dragging, with no change to the site.
+
 ## 4. Faster app launch (Vulkan dylib without 2,964 useless binds)
 **Symptom:** every app that uses Metal takes ~0.5 s longer to open.
 **Cause:** `libvulkan_nouveau.dylib` has 3,014 binds, 2,964 of which are weak "flat namespace" symbols that exist nowhere. dyld searches every loaded library for each one.
