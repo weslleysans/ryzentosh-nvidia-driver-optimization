@@ -17,7 +17,8 @@ no **macOS Tahoe 26**, usando o **driver NVIDIA da comunidade NullMoth**.
 | Driver | NullMoth NVIDIA driver 3.4.1 (plugin Metal NVMTL sobre NVK/Mesa Vulkan) |
 | CPU | AMD Ryzen 5 3600 |
 | Placa-mãe | ASUS TUF B550M-PLUS |
-| GPU | NVIDIA RTX 3070 |
+| GPU | ASUS ROG Strix GeForce RTX 3070 OC (NVIDIA RTX 3070) |
+| SSD (macOS) | Pichau PG512X, 512 GB SATA |
 | RAM | 4x8 GB DDR4 (DOCP 3200 MHz) |
 | Boot | OpenCore |
 | Wi-Fi / Bluetooth | Intel AX200 (Wi-Fi 6 + Bluetooth), driver ForbiddenItlwm 0.8.0-alpha.1 + BTLEAdvFixup 0.9.14 |
