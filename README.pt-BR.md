@@ -20,6 +20,8 @@ no **macOS Tahoe 26**, usando o **driver NVIDIA da comunidade NullMoth**.
 | GPU | NVIDIA RTX 3070 |
 | RAM | 4x8 GB DDR4 (DOCP 3200 MHz) |
 | Boot | OpenCore |
+| Wi-Fi / Bluetooth | Intel AX200 (Wi-Fi 6 + Bluetooth), driver ForbiddenItlwm 0.8.0-alpha.1 + BTLEAdvFixup 0.9.14 |
+| Celular | iPhone 15 Pro (iPhone16,1), iOS 27.2.1 |
 | Monitor | 1080p @ 144 Hz |
 
 
@@ -330,7 +332,7 @@ Estes problemas **não estão resolvidos**. Cada um mostra o que foi medido e o 
 **16.9 A Câmera de Continuidade (iPhone como webcam) não funciona.** O Photo Booth e o FaceTime mostram "Nenhuma câmera disponível" e nunca listam o iPhone.
 - O que funciona: o lado do driver. A `llw0` (a interface da Câmera de Continuidade) é criada e está ativa (`ItlwmLLWActive` = Yes) e o compartilhamento de PHY (RTG) está ligado. O macOS **enxerga** o iPhone por perto (o `ContinuityCaptureAgent` o lista como `Wireless:1 Nearby:1`, com o flag `WiFiP2P`).
 - O que falha: o macOS nunca publica a câmera porque o iPhone é reportado como `magic:0`. O log diz `skip headless device publishing in non magic, non wired state`. "Magic" é o iPhone avisando que está bloqueado, na horizontal, parado e pronto para ser câmera. Ficou em 0 mesmo com o iPhone nessa posição.
-- Causas possíveis, nenhuma provada: o iPhone está com iOS 27.2 e o Mac com macOS 26.7.4 (iPhone mais novo que o Mac); ou os flags de estado BLE do iPhone não estão sendo lidos pela pilha Bluetooth com os remendos da Intel. Não testado: iPhone com outra versão de iOS, ou conexão por cabo (USB).
+- Causas possíveis, nenhuma provada: o iPhone está com iOS 27.2.1 e o Mac com macOS 26.7.4 (iPhone mais novo que o Mac); ou os flags de estado BLE do iPhone não estão sendo lidos pela pilha Bluetooth com os remendos da Intel. Não testado: iPhone com outra versão de iOS, ou conexão por cabo (USB).
 - Status: sem solução. Ideias são bem-vindas (testar com outro iPhone/iOS, ou acompanhar as linhas de log `CMContinuityCaptureMagicStateMonitor`).
 
 ## Licença
