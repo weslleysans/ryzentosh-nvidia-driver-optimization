@@ -55,6 +55,7 @@ Safety rules:
 18. [TRIM on a SATA SSD (applied and verified: TRIM Support = Yes)](#18-trim-on-a-sata-ssd-applied-and-verified-trim-support--yes)
 19. [Tested and DISCARDED (to save you time)](#19-tested-and-discarded-to-save-you-time)
 20. [Chrome on heavy WebGL sites (e.g. landonorris.com)](#20-chrome-on-heavy-webgl-sites-eg-landonorriscom)
+21. [Known issues: what we tested, what we tried, and what is still unsolved](#21-known-issues-what-we-tested-what-we-tried-and-what-is-still-unsolved)
 
 ---
 
@@ -277,6 +278,28 @@ macOS shows "TRIM Support: No" on SSDs it does not recognize. `sudo trimforce en
 **What made it WORSE (do not do this):** forcing GPU rasterization and zero-copy with `--enable-gpu-rasterization --ignore-gpu-blocklist --enable-zero-copy` raised slow frames to 53-72 frames over 20 ms and a 687 ms hitch. Hardware acceleration was already on, so the CPU path is the driver's texture upload, not a Chrome setting.
 **What did not help:** `NVRM_EVENT_WAIT=1`, and the other `nvrm610.conf` switches tried (see item 19). `NVMTL_NO_BINDLESS=1` breaks Chrome (item 12).
 **Conclusion:** the bottleneck is in the driver (waiting on the GPU and CPU-side texture copies), not in a configuration setting. Tip: close WebGL tabs you do not use.
+
+## 21. Known issues: what we tested, what we tried, and what is still unsolved
+These problems are **not fixed**. Each one lists what was measured and what was tried, so you do not repeat it. Ideas and results are welcome.
+
+**21.1 igloo.inc loses the WebGL context (driver bug).** About 2 s after loading, the GPU faults (`channel FAULTED`, `MMU fault addr 0x0 type FAULT_PDE`), the GPU process restarts, and Chrome blocks WebGL on that page ("caused context loss and was blocked"). Reproduced 5 out of 5 times in a clean Chrome profile.
+- Found: the failing dispatch is ANGLE's `fixIndexBuffer` compute kernel (the two earlier dispatches complete); a slot the shader uses is not bound, so the address is 0. GPU and VRAM usage were low, so it is not load or memory.
+- Tried, all still fail: `NVMTL_FC_SPEC`, `ASYNC_COMMIT=0`, `NO_BUFREUSE=1`, `GSUB_HOSTPTR_LIFT=0`, `RES2_WS=0`, `ZERO_FILL=0`, `GSUB_INFLIGHT=1`, `ARGBUF_SAMPLERS=1`. `NVMTL_NO_BINDLESS=1` shows "0 faults" only because Chrome dies earlier (`vkCreateGraphicsPipelines` fails). ANGLE on Vulkan is not allowed in Chrome for Mac. lldb and dtrace did not catch the failing call.
+- Status: needs a fix in the driver (the unbound descriptor slot in `fixIndexBuffer`). No related NullMoth issue mentions igloo or `fixIndexBuffer`.
+
+**21.2 Chrome stutters on heavy WebGL sites (landonorris.com).** See item 20. The driver waits on the GPU fence and copies CPU-written textures. Tried and no gain: `NVRM_EVENT_WAIT=1`; forcing GPU rasterization/zero-copy made it worse. Not tried: changing the driver's texture upload path.
+
+**21.3 Switching desktops from the top of Mission Control is smoother than before but not 144 fps.** Measured about 65-75 frames/s with a few apps open (target 144), with 20-40 ms hitches. A 13 s profile showed ~60% of the time in Apple's CoreAnimation on the CPU (one Ryzen 3600 thread) and ~40% in the driver.
+- Tried: the sysctl fix (item 9, a big improvement for Dock switching), host pages share (item 1), surface import cache (item 5), DOCP 3200 MHz (no effect on this, no harm either). "Reduce Motion" gave a better median but a 928 ms stall, so it was reverted.
+- Not solved: the remaining cost is mostly Apple's CPU code, plus the driver's synchronous upload for WindowServer surfaces.
+
+**21.4 Why the BAR1 hang stopped is not fully proven.** Blocking the NVMe drive fixed it (item 13), but we did not isolate which of the three changes (NVMe block, Global C-state off, PSU idle setting) did it, or whether the real cause is Windows Fast Startup, SSD firmware or NVMeFix.
+
+**21.5 Inconclusive tests.** `NVMTL_ASYNC_SURFACE_UPLOAD=1` and `NVRM_610_BOOST=hold` for WindowServer. The first desktop-switching test was wrong (it did not click the top-bar desktops), so the conclusion was withdrawn. The valid method is in item 19. Retesting needs one reboot per variant.
+
+**21.6 The Windows NVMe drive is invisible in macOS.** This is the price of the item 13 fix. Reading Windows files from macOS is not possible while the block is on.
+
+**21.7 No Neural Engine on a Hackintosh.** Features that use it fall back to the CPU: Live Text analysis (`mediaanalysisd`) and Quick Look on video. We disabled them (items 11 and 15). They have no GPU/driver fix.
 
 ## License
 This guide and the scripts in `scripts/` are licensed under [CC BY 4.0](LICENSE). You may copy and adapt them, as long as you give credit. The NullMoth driver is **not** part of this repository and keeps its own license.
