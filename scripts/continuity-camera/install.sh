@@ -21,8 +21,11 @@ import os
 la = os.path.expanduser('~/Library/LaunchAgents/')
 plistlib.dump({'Label': 'com.local.continuityfix', 'RunAtLoad': True,
                'ProgramArguments': ['/bin/zsh', D + '/apply.sh']}, open(la + 'com.local.continuityfix.plist', 'wb'))
-plistlib.dump({'Label': 'com.local.continuityholder', 'RunAtLoad': True, 'KeepAlive': True, 'ThrottleInterval': 3,
-               'ProgramArguments': [D + '/holder']}, open(la + 'com.local.continuityholder.plist', 'wb'))
+# The holder needs camera permission. Started directly by launchd, macOS silently denies it
+# ("Policy disallows prompt"), so it is started inside a hidden Terminal, which gets the permission.
+plistlib.dump({'Label': 'com.local.continuityholder', 'RunAtLoad': True,
+               'ProgramArguments': ['/usr/bin/open', '-g', '-j', '-a', 'Terminal', D + '/run-holder.command']},
+              open(la + 'com.local.continuityholder.plist', 'wb'))
 PY
 cat > "$D/apply.sh" <<APPLY
 #!/bin/zsh
@@ -32,7 +35,13 @@ launchctl bootout gui/\$U/\$L 2>/dev/null; sleep 1
 launchctl bootstrap gui/\$U "$D/override.plist"
 APPLY
 chmod +x "$D/apply.sh"
+cat > "$D/run-holder.command" <<RUN
+#!/bin/zsh
+while true; do "$D/holder" >> /tmp/continuityholder.log 2>&1; sleep 3; done
+RUN
+chmod +x "$D/run-holder.command"
 zsh "$D/apply.sh"
 launchctl bootout gui/$U/com.local.continuityholder 2>/dev/null || true
 launchctl bootstrap gui/$U "$LA/com.local.continuityholder.plist"
+echo "If macOS asks for Camera access for Terminal, allow it."
 echo "Installed. Connect the iPhone by cable (locked, landscape) and open FaceTime."
