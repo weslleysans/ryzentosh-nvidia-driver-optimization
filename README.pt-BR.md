@@ -296,7 +296,7 @@ O macOS mostra "TRIM Support: No" em SSDs que nao reconhece. `sudo trimforce ena
 - **Upload assincrono de superficie** (`NVMTL_ASYNC_SURFACE_UPLOAD=1`) e **boost da GPU em `hold`** (`NVRM_610_BOOST=hold`): sem ganho comprovado no WindowServer (o teste inicial estava errado; nao concluido). Nao mantidos.
 - **`NVRM_EVENT_WAIT=1`** no Chrome: sem ganho claro; a variacao entre medicoes (2,5% a 15% de quadros lentos) e maior que a diferenca entre variantes.
 - **Flags do Chrome** (`--enable-gpu-rasterization --ignore-gpu-blocklist --enable-zero-copy`): pioraram.
-- **Remover argumentos AMFI** e **trocar o Wi-Fi para `itlwm`**: nao fazer (AirportItlwm funciona).
+- **Remover argumentos AMFI** e **trocar o Wi-Fi para `itlwm`**: nao fazer (o ForbiddenItlwm funciona).
 - **Metodo de teste correto da troca de mesa pelo topo:** abrir o Mission Control e CLICAR nas miniaturas das mesas no topo (nao arrastar de lado, nem alternar ctrl+seta), contando os quadros por segundo do WindowServer (`debug.nvaccel_iop_flips`).
 
 ## 16. Problemas conhecidos: o que testamos, o que tentamos e o que continua sem solução
