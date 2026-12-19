@@ -294,3 +294,6 @@ O macOS mostra "TRIM Support: No" em SSDs que nao reconhece. `sudo trimforce ena
 **O que PIOROU (não faça):** forçar rasterização por GPU e zero-copy com `--enable-gpu-rasterization --ignore-gpu-blocklist --enable-zero-copy` aumentou para 53-72 quadros acima de 20 ms e causou uma trava de 687 ms. A aceleração de hardware já estava ligada, então o custo de CPU é o envio de texturas do driver, e não uma opção do Chrome.
 **O que não ajudou:** `NVRM_EVENT_WAIT=1` e as outras chaves do `nvrm610.conf` testadas (item 19). `NVMTL_NO_BINDLESS=1` quebra o Chrome (item 12).
 **Conclusão:** o gargalo está no driver (espera pela GPU e cópia de texturas pela CPU), e não numa configuração. Dica: feche as abas WebGL que não usa.
+
+## Licença
+Este guia e os scripts de `scripts/` usam a licença [CC BY 4.0](LICENSE). Você pode copiar e adaptar, desde que dê o crédito. O driver do NullMoth **não** faz parte deste repositório e mantém a licença dele.
