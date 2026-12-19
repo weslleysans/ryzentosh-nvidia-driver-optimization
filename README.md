@@ -269,4 +269,11 @@ macOS shows "TRIM Support: No" on SSDs it does not recognize. `sudo trimforce en
 - **Correct test method for switching desktops from the top bar:** open Mission Control and CLICK the desktop thumbnails at the top (do not drag sideways or toggle ctrl+arrow), counting WindowServer frames per second (`debug.nvaccel_iop_flips`).
 
 ## 20. Chrome on heavy WebGL sites (e.g. landonorris.com)
-The site stutters only on the first load and is smooth afterwards (median 7 ms per frame). The bottleneck is in the driver (Chrome waits for the GPU to finish and copies textures through the CPU), not a configuration setting.
+**Symptom:** the site stutters on scroll, mostly right after loading. The same site is smooth on Windows with the same PC. Measured with a frame logger and real mouse-wheel scrolling: 2.5% to 15% of frames slower than 20 ms (median 7 ms; the spread between runs is large).
+**What was found (profiling the Chrome GPU process):**
+- The driver's execution thread (`nvmtl.execution`) is ~79% busy, waiting for the GPU to finish each submission (a busy-wait on the fence, `vk_common_WaitForFences`).
+- The GPU-process main thread is ~52% busy copying textures written by the CPU into IOSurfaces (`setFragmentTexture` -> `nvmtlSurfaceIn`).
+- GPU process total: ~160% CPU on that site.
+**What made it WORSE (do not do this):** forcing GPU rasterization and zero-copy with `--enable-gpu-rasterization --ignore-gpu-blocklist --enable-zero-copy` raised slow frames to 53-72 frames over 20 ms and a 687 ms hitch. Hardware acceleration was already on, so the CPU path is the driver's texture upload, not a Chrome setting.
+**What did not help:** `NVRM_EVENT_WAIT=1`, and the other `nvrm610.conf` switches tried (see item 19). `NVMTL_NO_BINDLESS=1` breaks Chrome (item 12).
+**Conclusion:** the bottleneck is in the driver (waiting on the GPU and CPU-side texture copies), not in a configuration setting. Tip: close WebGL tabs you do not use.

@@ -286,4 +286,11 @@ O macOS mostra "TRIM Support: No" em SSDs que nao reconhece. `sudo trimforce ena
 - **Metodo de teste correto da troca de mesa pelo topo:** abrir o Mission Control e CLICAR nas miniaturas das mesas no topo (nao arrastar de lado, nem alternar ctrl+seta), contando os quadros por segundo do WindowServer (`debug.nvaccel_iop_flips`).
 
 ## 20. Chrome em sites WebGL pesados (ex.: landonorris.com)
-O site engasga so no primeiro carregamento e fica fluido depois (mediana 7 ms por quadro). O gargalo esta no driver (o Chrome espera a GPU terminar e copia texturas pela CPU), nao num ajuste de configuracao. Dica: feche abas WebGL nao usadas.
+**Sintoma:** o site engasga ao rolar, principalmente logo depois de carregar. No Windows, com o mesmo PC, ele fica fluido. Medido com um contador de quadros e rolagem real com a roda do mouse: de 2,5% a 15% dos quadros ficam acima de 20 ms (mediana 7 ms; a variação entre medições é grande).
+**O que foi encontrado (perfil do processo de GPU do Chrome):**
+- A thread de execução do driver (`nvmtl.execution`) fica ~79% ocupada esperando a GPU terminar cada envio (espera ativa na fence, `vk_common_WaitForFences`).
+- A thread principal do processo de GPU fica ~52% ocupada copiando texturas escritas pela CPU em IOSurfaces (`setFragmentTexture` -> `nvmtlSurfaceIn`).
+- O processo de GPU inteiro usa ~160% de CPU nesse site.
+**O que PIOROU (não faça):** forçar rasterização por GPU e zero-copy com `--enable-gpu-rasterization --ignore-gpu-blocklist --enable-zero-copy` aumentou para 53-72 quadros acima de 20 ms e causou uma trava de 687 ms. A aceleração de hardware já estava ligada, então o custo de CPU é o envio de texturas do driver, e não uma opção do Chrome.
+**O que não ajudou:** `NVRM_EVENT_WAIT=1` e as outras chaves do `nvrm610.conf` testadas (item 19). `NVMTL_NO_BINDLESS=1` quebra o Chrome (item 12).
+**Conclusão:** o gargalo está no driver (espera pela GPU e cópia de texturas pela CPU), e não numa configuração. Dica: feche as abas WebGL que não usa.
