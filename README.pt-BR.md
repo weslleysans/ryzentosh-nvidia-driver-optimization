@@ -1,4 +1,4 @@
-# Hackintosh Ryzen + NVIDIA: Guia de Otimização e Correções (macOS Tahoe)
+# Ryzentosh + driver NVIDIA NullMoth no macOS Tahoe 26: Guia de Otimização e Correções
 
 [English](README.md) | **Português (Brasil)**
 
