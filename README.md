@@ -116,6 +116,12 @@ Then plug the iPhone by cable (or use Wi-Fi after the first connection), lock it
 **How to undo:** `./uninstall.sh` (restores Apple's service and removes the two LaunchAgents), or just reboot after deleting `~/Library/LaunchAgents/com.local.continuity*.plist`.
 **Known limits:** Photo Booth does not show the picture (see 16.9); no iPhone Mirroring (item 16.8); the wireless-only start (no cable first) still needs the cable once because the phone reports `magic:0`; the fix lives in the agent only, so it does not change any other app's decoding.
 
+### Continuity microphone (iPhone as a microphone)
+Works **over the USB cable only** (over Wi-Fi the Mac does not publish the iPhone while it reports `magic:0`, same limit as the camera). The microphone is the audio device of the same `ContinuityCaptureAgent` as the camera, and **the camera fix above does not break it** (tested A/B with Apple's original service: same result).
+- It appears in System Settings > Sound > Input as "<name>'s microphone" (type "Continuity Camera") about 2 s after the cable is plugged.
+- **macOS keeps the previous input (for example the motherboard's Realtek)** when it appears, so recordings open on an input with no signal. An app that starts recording in those first ~2 s stays stuck on the old input until you click record again. Optional fix: `scripts/continuity-camera/install-mic-autoselect.sh` installs a tiny LaunchAgent that makes the iPhone microphone the default input as soon as it appears (event driven, no polling, ~0% CPU, about 5 MB). It only touches an input made by Apple whose name starts with "Microfone do " or contains "iPhone" (tested on a Portuguese system; other languages may need the name check adjusted). Undo: `uninstall-mic-autoselect.sh`.
+- Tip: after plugging the cable wait about 3 s before pressing record.
+
 ## 2. Mission Control, desktop switching and windows with high CPU (WindowServer)
 **Symptom:** Mission Control and animations stutter; WindowServer reaches 53-63% CPU.
 **Cause:** WindowServer waits for each texture upload synchronously. The driver has a switch, off by default, that reduces this cost.

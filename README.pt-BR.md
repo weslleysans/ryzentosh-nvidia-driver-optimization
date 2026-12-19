@@ -116,6 +116,12 @@ Depois ligue o iPhone por cabo (ou use o Wi-Fi depois da primeira conexão), blo
 **Como desfazer:** `./uninstall.sh` (restaura o serviço da Apple e remove os dois LaunchAgents), ou apague `~/Library/LaunchAgents/com.local.continuity*.plist` e reinicie.
 **Limites conhecidos:** o Photo Booth não mostra a imagem (veja 16.9); sem Espelhamento do iPhone (item 16.8); o início só por Wi-Fi (sem cabo antes) ainda precisa do cabo uma vez porque o telefone reporta `magic:0`; a correção vale só no agente, então não muda a decodificação de nenhum outro app.
 
+### Microfone de Continuidade (iPhone como microfone)
+Funciona **só com o cabo USB** (por Wi-Fi o Mac não publica o iPhone enquanto ele informa `magic:0`, o mesmo limite da câmera). O microfone é o dispositivo de áudio do mesmo `ContinuityCaptureAgent` da câmera, e **a correção da câmera acima não o quebra** (teste A/B com o serviço original da Apple: mesmo resultado).
+- Aparece em Ajustes > Som > Entrada como "Microfone do <nome>" (tipo "Câmera de Continuidade") cerca de 2 s depois de ligar o cabo.
+- **O macOS mantém a entrada anterior (por exemplo a Realtek da placa-mãe)** quando ele aparece, e a gravação abre numa entrada sem sinal. Um app que começa a gravar nesses ~2 s primeiros fica preso na entrada antiga até você clicar em gravar de novo. Correção opcional: `scripts/continuity-camera/install-mic-autoselect.sh` instala um LaunchAgent pequeno que define o microfone do iPhone como entrada padrão assim que ele aparece (por evento, sem polling, ~0% de CPU, uns 5 MB). Só mexe em entrada fabricada pela Apple cujo nome comece com "Microfone do " ou contenha "iPhone" (testado em macOS em português; em outros idiomas o teste de nome pode precisar de ajuste). Desfazer: `uninstall-mic-autoselect.sh`.
+- Dica: depois de ligar o cabo, espere uns 3 s antes de gravar.
+
 ## 2. Mission Control, trocar de mesa e janelas com CPU alta (WindowServer)
 **Sintoma:** Mission Control e animações travam; WindowServer chega a 53-63% de CPU.
 **Causa:** o WindowServer espera cada textura ser enviada de forma síncrona. O driver tem uma chave
