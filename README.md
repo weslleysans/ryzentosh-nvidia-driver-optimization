@@ -35,7 +35,7 @@ Safety rules:
 - A driver update through the 1401 app overwrites items 2, 3 and 6. Reapply them afterwards.
 
 ## Contents
-1. [Mission Control, desktop switching and windows with high CPU (WindowServer)](#1-mission-control-desktop-switching-and-windows-with-high-cpu-windowserver)
+1. [Network: Wi-Fi and Bluetooth (Intel AX200), Handoff and Continuity](#1-network-wi-fi-and-bluetooth-intel-ax200-handoff-and-continuity)
 2. [Chrome stutters: turn on hardware acceleration](#2-chrome-stutters-turn-on-hardware-acceleration)
 3. [Faster app launch (Vulkan dylib without 2,964 useless binds)](#3-faster-app-launch-vulkan-dylib-without-2964-useless-binds)
 4. [No screen saver (avoids a broken lock screen)](#4-no-screen-saver-avoids-a-broken-lock-screen)
@@ -55,32 +55,36 @@ Safety rules:
 18. [TRIM on a SATA SSD (applied and verified: TRIM Support = Yes)](#18-trim-on-a-sata-ssd-applied-and-verified-trim-support--yes)
 19. [Tested and DISCARDED (to save you time)](#19-tested-and-discarded-to-save-you-time)
 20. [Chrome on heavy WebGL sites (e.g. landonorris.com)](#20-chrome-on-heavy-webgl-sites-eg-landonorriscom)
-21. [Network: Wi-Fi and Bluetooth (Intel AX200), Handoff and Continuity](#21-network-wi-fi-and-bluetooth-intel-ax200-handoff-and-continuity)
+21. [Mission Control, desktop switching and windows with high CPU (WindowServer)](#21-mission-control-desktop-switching-and-windows-with-high-cpu-windowserver)
 22. [Known issues: what we tested, what we tried, and what is still unsolved](#22-known-issues-what-we-tested-what-we-tried-and-what-is-still-unsolved)
 
 ---
 
-## 1. Mission Control, desktop switching and windows with high CPU (WindowServer)
-**Symptom:** Mission Control and animations stutter; WindowServer reaches 53-63% CPU.
-**Cause:** WindowServer waits for each texture upload synchronously. The driver has a switch, off by default, that reduces this cost.
-**Fix** (reboot afterwards):
-```bash
-sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf /Library/GPUBundles/nvmtl/nvrm610.conf.before-hostpages
-sudo python3 - <<'PY'
-p='/Library/GPUBundles/nvmtl/nvrm610.conf'
-s=open(p).read()
-if '# --- my settings' not in s:
-    s += '\n# --- my settings, kept on update ---\n# --- end my settings ---\n'
-if 'NVMTL_HOST_PAGES_SHARE' not in s:
-    s = s.replace('# --- end my settings ---','NVMTL_HOST_PAGES_SHARE=1\n# --- end my settings ---')
-open(p,'w').write(s)
-PY
-```
-**How to undo** (reboot afterwards):
-```bash
-sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf.before-hostpages /Library/GPUBundles/nvmtl/nvrm610.conf
-```
-**Result:** Mission Control 53-63% -> 25-28% WindowServer CPU. Menus and Mission Control feel much smoother.
+## 1. Network: Wi-Fi and Bluetooth (Intel AX200), Handoff and Continuity
+**Hardware:** ASUS TUF B550M-PLUS (WI-FI): Intel AX200 (Wi-Fi 6 + Bluetooth) and Realtek 2.5GbE. The cable (Realtek, `RTL812xLucy.kext`) works from the start. **Wi-Fi does NOT work with the default method.** Here is everything we tried.
+
+| What we tried | Result |
+|---|---|
+| `itlwm.kext` 2.3.0 (the one shipped in the NullMoth 1401 EFI) | **Kernel panic in the network stack** (`soreceive`). Kept disabled (`Enabled = false`). |
+| `itlwm` 2.3.0 rebuilt with the double-free fix (PR #1078 of OpenIntelWireless/itlwm) + the HeliPort app | **The Mac stopped booting** (stuck right after the `placing BAR1` line). Reverted. Later we saw the same panic type in boots before this attempt, so it may not have been the only cause, but do not repeat it. |
+| **AirportItlwm 2.4.0-alpha** (`laobamac/itlwm`, release `v2.4.0-alpha`) + boot-arg `itlwm_he=1`, `itlwm.kext` disabled | **WORKED.** The first try was rolled back during a period of unrelated boot panics (item 13 and the overclock); the second try worked and stayed. |
+| ForbiddenItlwm 0.8.0-alpha.1 (`retropineaple/ForbiddenItlwm`) + BTLEAdvFixup 0.9.14 + `-btleadv` | Prepared and **undone before the first boot**: its only gain was AirDrop, and it changes the Bluetooth stack (open issues about headphones, BLE mouse and bluetoothd). Decision: stay with AirportItlwm. |
+
+**What works (AirportItlwm):**
+1. Download the AirportItlwm release for Tahoe from the project's releases page and check its SHA-256 against the one published there.
+2. Copy `AirportItlwm.kext` to `EFI/OC/Kexts/`.
+3. In `config.plist`: `Kernel > Add`, add `AirportItlwm.kext` with `Enabled = true` and `MinKernel = 25.0.0` (Tahoe only). Keep `itlwm.kext` at `Enabled = false`. **Never enable both.**
+4. Add the boot-arg `itlwm_he=1` (turns on Wi-Fi 6).
+5. Back up the EFI folder and `config.plist` first, and reboot.
+**How to undo:** restore the `config.plist` backup (or set `AirportItlwm.kext` to `Enabled = false` and remove `itlwm_he=1`).
+**Result:** 802.11ax, 5 GHz, 160 MHz, link rate ~490 Mbps, download ~420 Mbps, upload ~180 Mbps, ping ~2.5 ms, country BR. Note: `networksetup -getairportnetwork` prints "not associated" even when connected (a read-out bug of this driver). The network order stays Ethernet first, Wi-Fi second.
+**Rules:** never load `itlwm.kext` together with AirportItlwm/ForbiddenItlwm. Turn off `IntelBTPatcher` when using BTLEAdvFixup (Lilu panics with two plugins on the same hook). Before a macOS update, boot once without `-btleadv`/BTLEAdvFixup. `laobamac/itlwm` was archived later; ForbiddenItlwm is the active fork.
+
+**Bluetooth (AX200):** works with the Intel Bluetooth kexts that ship in the 1401 EFI (`IntelBluetoothFirmware`, `BlueToolFixup`, `IntelBTPatcher`). Audio works.
+
+**Handoff and Continuity (with an iPhone):**
+- **Works:** Handoff and Continuity. They need the **iPhone's Bluetooth turned ON**. When it was off, Continuity looked broken; turning it on fixed it.
+- **Does NOT work:** AirDrop (AWDL is not implemented by AirportItlwm; ForbiddenItlwm reports it, we did not adopt it), Instant Hotspot, Continuity Camera, and **iPhone Mirroring** (see 22.8).
 
 ## 2. Chrome stutters: turn on hardware acceleration
 **Symptom:** scrolling and tabs stutter; WebGL "not supported".
@@ -137,7 +141,7 @@ sudo pmset -a sleep 10 displaysleep 10 disksleep 10 powernap 1 standby 1 autopow
 ## 5. Surface import cache (less CPU when switching desktops)
 **Symptom:** switching desktops/Mission Control still burns CPU creating textures every frame.
 **Cause:** WindowServer imports the same surface many times. The `NVMTL_SURF_IMPORT_CACHE` switch (off by default; the author asks you to check screenshots work first) caches the imports.
-**Fix** (reboot afterwards; do item 1 first so the "my settings" block exists):
+**Fix** (reboot afterwards; do item 21 first so the "my settings" block exists):
 ```bash
 sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf /Library/GPUBundles/nvmtl/nvrm610.conf.before-importcache
 sudo python3 - <<'PY'
@@ -280,31 +284,27 @@ macOS shows "TRIM Support: No" on SSDs it does not recognize. `sudo trimforce en
 **What did not help:** `NVRM_EVENT_WAIT=1`, and the other `nvrm610.conf` switches tried (see item 19). `NVMTL_NO_BINDLESS=1` breaks Chrome (item 12).
 **Conclusion:** the bottleneck is in the driver (waiting on the GPU and CPU-side texture copies), not in a configuration setting. Tip: close WebGL tabs you do not use.
 
-## 21. Network: Wi-Fi and Bluetooth (Intel AX200), Handoff and Continuity
-**Hardware:** ASUS TUF B550M-PLUS (WI-FI): Intel AX200 (Wi-Fi 6 + Bluetooth) and Realtek 2.5GbE. The cable (Realtek, `RTL812xLucy.kext`) works from the start. **Wi-Fi does NOT work with the default method.** Here is everything we tried.
-
-| What we tried | Result |
-|---|---|
-| `itlwm.kext` 2.3.0 (the one shipped in the NullMoth 1401 EFI) | **Kernel panic in the network stack** (`soreceive`). Kept disabled (`Enabled = false`). |
-| `itlwm` 2.3.0 rebuilt with the double-free fix (PR #1078 of OpenIntelWireless/itlwm) + the HeliPort app | **The Mac stopped booting** (stuck right after the `placing BAR1` line). Reverted. Later we saw the same panic type in boots before this attempt, so it may not have been the only cause, but do not repeat it. |
-| **AirportItlwm 2.4.0-alpha** (`laobamac/itlwm`, release `v2.4.0-alpha`) + boot-arg `itlwm_he=1`, `itlwm.kext` disabled | **WORKED.** The first try was rolled back during a period of unrelated boot panics (item 13 and the overclock); the second try worked and stayed. |
-| ForbiddenItlwm 0.8.0-alpha.1 (`retropineaple/ForbiddenItlwm`) + BTLEAdvFixup 0.9.14 + `-btleadv` | Prepared and **undone before the first boot**: its only gain was AirDrop, and it changes the Bluetooth stack (open issues about headphones, BLE mouse and bluetoothd). Decision: stay with AirportItlwm. |
-
-**What works (AirportItlwm):**
-1. Download the AirportItlwm release for Tahoe from the project's releases page and check its SHA-256 against the one published there.
-2. Copy `AirportItlwm.kext` to `EFI/OC/Kexts/`.
-3. In `config.plist`: `Kernel > Add`, add `AirportItlwm.kext` with `Enabled = true` and `MinKernel = 25.0.0` (Tahoe only). Keep `itlwm.kext` at `Enabled = false`. **Never enable both.**
-4. Add the boot-arg `itlwm_he=1` (turns on Wi-Fi 6).
-5. Back up the EFI folder and `config.plist` first, and reboot.
-**How to undo:** restore the `config.plist` backup (or set `AirportItlwm.kext` to `Enabled = false` and remove `itlwm_he=1`).
-**Result:** 802.11ax, 5 GHz, 160 MHz, link rate ~490 Mbps, download ~420 Mbps, upload ~180 Mbps, ping ~2.5 ms, country BR. Note: `networksetup -getairportnetwork` prints "not associated" even when connected (a read-out bug of this driver). The network order stays Ethernet first, Wi-Fi second.
-**Rules:** never load `itlwm.kext` together with AirportItlwm/ForbiddenItlwm. Turn off `IntelBTPatcher` when using BTLEAdvFixup (Lilu panics with two plugins on the same hook). Before a macOS update, boot once without `-btleadv`/BTLEAdvFixup. `laobamac/itlwm` was archived later; ForbiddenItlwm is the active fork.
-
-**Bluetooth (AX200):** works with the Intel Bluetooth kexts that ship in the 1401 EFI (`IntelBluetoothFirmware`, `BlueToolFixup`, `IntelBTPatcher`). Audio works.
-
-**Handoff and Continuity (with an iPhone):**
-- **Works:** Handoff and Continuity. They need the **iPhone's Bluetooth turned ON**. When it was off, Continuity looked broken; turning it on fixed it.
-- **Does NOT work:** AirDrop (AWDL is not implemented by AirportItlwm; ForbiddenItlwm reports it, we did not adopt it), Instant Hotspot, Continuity Camera, and **iPhone Mirroring** (see 22.8).
+## 21. Mission Control, desktop switching and windows with high CPU (WindowServer)
+**Symptom:** Mission Control and animations stutter; WindowServer reaches 53-63% CPU.
+**Cause:** WindowServer waits for each texture upload synchronously. The driver has a switch, off by default, that reduces this cost.
+**Fix** (reboot afterwards):
+```bash
+sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf /Library/GPUBundles/nvmtl/nvrm610.conf.before-hostpages
+sudo python3 - <<'PY'
+p='/Library/GPUBundles/nvmtl/nvrm610.conf'
+s=open(p).read()
+if '# --- my settings' not in s:
+    s += '\n# --- my settings, kept on update ---\n# --- end my settings ---\n'
+if 'NVMTL_HOST_PAGES_SHARE' not in s:
+    s = s.replace('# --- end my settings ---','NVMTL_HOST_PAGES_SHARE=1\n# --- end my settings ---')
+open(p,'w').write(s)
+PY
+```
+**How to undo** (reboot afterwards):
+```bash
+sudo cp /Library/GPUBundles/nvmtl/nvrm610.conf.before-hostpages /Library/GPUBundles/nvmtl/nvrm610.conf
+```
+**Result:** Mission Control 53-63% -> 25-28% WindowServer CPU. Menus and Mission Control feel much smoother.
 
 ## 22. Known issues: what we tested, what we tried, and what is still unsolved
 These problems are **not fixed**. Each one lists what was measured and what was tried, so you do not repeat it. Ideas and results are welcome.
@@ -317,7 +317,7 @@ These problems are **not fixed**. Each one lists what was measured and what was 
 **22.2 Chrome stutters on heavy WebGL sites (landonorris.com).** See item 20. The driver waits on the GPU fence and copies CPU-written textures. Tried and no gain: `NVRM_EVENT_WAIT=1`; forcing GPU rasterization/zero-copy made it worse. Not tried: changing the driver's texture upload path.
 
 **22.3 Switching desktops from the top of Mission Control is smoother than before but not 144 fps.** Measured about 65-75 frames/s with a few apps open (target 144), with 20-40 ms hitches. A 13 s profile showed ~60% of the time in Apple's CoreAnimation on the CPU (one Ryzen 3600 thread) and ~40% in the driver.
-- Tried: the sysctl fix (item 9, a big improvement for Dock switching), host pages share (item 1), surface import cache (item 5), DOCP 3200 MHz (no effect on this, no harm either). "Reduce Motion" gave a better median but a 928 ms stall, so it was reverted.
+- Tried: the sysctl fix (item 9, a big improvement for Dock switching), host pages share (item 21), surface import cache (item 5), DOCP 3200 MHz (no effect on this, no harm either). "Reduce Motion" gave a better median but a 928 ms stall, so it was reverted.
 - Not solved: the remaining cost is mostly Apple's CPU code, plus the driver's synchronous upload for WindowServer surfaces.
 
 **22.4 Why the BAR1 hang stopped is not fully proven.** Blocking the NVMe drive fixed it (item 13), but we did not isolate which of the three changes (NVMe block, Global C-state off, PSU idle setting) did it, or whether the real cause is Windows Fast Startup, SSD firmware or NVMeFix.
@@ -328,7 +328,7 @@ These problems are **not fixed**. Each one lists what was measured and what was 
 
 **22.7 No Neural Engine on a Hackintosh.** Features that use it fall back to the CPU: Live Text analysis (`mediaanalysisd`) and Quick Look on video. We disabled them (items 11 and 15). They have no GPU/driver fix.
 
-**22.8 iPhone Mirroring does not work.** The Mirroring app asks for the Mac password, then shows "Unable to connect to iPhone". Handoff and Continuity work (item 21), so the iPhone, Bluetooth and Wi-Fi links are fine.
+**22.8 iPhone Mirroring does not work.** The Mirroring app asks for the Mac password, then shows "Unable to connect to iPhone". Handoff and Continuity work (item 1), so the iPhone, Bluetooth and Wi-Fi links are fine.
 - Tried: checking that Bluetooth is on in the iPhone (fixed Continuity, did not fix Mirroring); comparing AirportItlwm with ForbiddenItlwm (no report of Mirroring working on either, and an open ForbiddenItlwm issue about Screen Mirroring).
 - Likely cause (not proven): the feature may need Apple hardware or Secure Enclave support that a Hackintosh does not have. We did not find a Hackintosh report of it working.
 - Status: unsolved.
