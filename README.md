@@ -160,7 +160,7 @@ PY
 ```bash
 ps -Ao command | grep 'type=gpu-process' | grep -v grep | grep -o -E 'gpu-recent-crash-count=[0-9]+|use-gl=disabled'
 ```
-If it prints `use-gl=disabled`, that is it. **Fix:** always start Chrome with `--disable-gpu-process-crash-limit`, so the GPU process restarts after each crash instead of being turned off. macOS has no permanent place for Chrome flags, so `scripts/chrome-gpu/install.sh` creates a small launcher app (`~/Applications/Chrome (GPU fixa).app`) that runs the normal Chrome with the flag; open Chrome from it (and put it in the Dock). Nothing inside Chrome.app is changed. Undo: `scripts/chrome-gpu/uninstall.sh`.
+If it prints `use-gl=disabled`, that is it. **Fix:** always start Chrome with `--disable-gpu-process-crash-limit`, so the GPU process restarts after each crash instead of being turned off. The switch is not in `chrome://flags` (Chromium treats it as a command-line/test option, and documents the 3-crash fallback in `content/browser/gpu/fallback.md`), and macOS has no permanent place for Chrome flags, so `scripts/chrome-gpu/install.sh` creates a small launcher app (`~/Applications/Chrome (GPU fixa).app`) that runs the normal Chrome with the flag; open Chrome from it (and put it in the Dock). Nothing inside Chrome.app is changed. Undo: `scripts/chrome-gpu/uninstall.sh`.
 **Measured** (isolated Chrome, temporary profile, killing the GPU process 4 times): without the flag it ends in `use-gl=disabled` at 16.8 fps; with the flag it stays at 144 fps with the GPU on. A real site with a heavy mind map went from 16 to 144 fps idle and 139 fps while dragging, with no change to the site.
 
 ## 4. Faster app launch (Vulkan dylib without 2,964 useless binds)
