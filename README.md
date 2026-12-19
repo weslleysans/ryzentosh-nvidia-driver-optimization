@@ -37,7 +37,7 @@ Safety rules:
 - A driver update through the 1401 app overwrites items 4 and 6. Reapply them afterwards.
 
 ## Contents
-1. [Network: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff and Continuity Camera (Intel AX200 with ForbiddenItlwm)](#1-network-wi-fi-bluetooth-airdrop-instant-hotspot-handoff-and-continuity-camera-intel-ax200-with-forbiddenitlwm)
+1. [Network: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff, Continuity Camera and AWDL (Intel AX200 with ForbiddenItlwm)](#1-network-wi-fi-bluetooth-airdrop-instant-hotspot-handoff-continuity-camera-and-awdl-intel-ax200-with-forbiddenitlwm)
 2. [Mission Control, desktop switching and windows with high CPU (WindowServer)](#2-mission-control-desktop-switching-and-windows-with-high-cpu-windowserver)
 3. [Chrome stutters: turn on hardware acceleration](#3-chrome-stutters-turn-on-hardware-acceleration)
 4. [Faster app launch (Vulkan dylib without 2,964 useless binds)](#4-faster-app-launch-vulkan-dylib-without-2964-useless-binds)
@@ -56,7 +56,7 @@ Safety rules:
 
 ---
 
-## 1. Network: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff and Continuity Camera (Intel AX200 with ForbiddenItlwm)
+## 1. Network: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff, Continuity Camera and AWDL (Intel AX200 with ForbiddenItlwm)
 **Hardware:** ASUS TUF B550M-PLUS (WI-FI): Intel AX200 (Wi-Fi 6 + Bluetooth) and Realtek 2.5GbE. The cable (Realtek, `RTL812xLucy.kext`) works from the start. **Wi-Fi does NOT work with the default method, and AirDrop needs a driver that implements AWDL** (Apple's peer-to-peer Wi-Fi). Here is everything we tried, and the final setup.
 
 | What we tried | Result |

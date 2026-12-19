@@ -37,7 +37,7 @@ Regras de segurança:
 - Uma atualização do driver pelo app 1401 sobrescreve os itens 4 e 6. Reaplique depois.
 
 ## Índice
-1. [Rede: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff e Câmera de Continuidade (Intel AX200 com ForbiddenItlwm)](#1-rede-wi-fi-bluetooth-airdrop-instant-hotspot-e-handoff-intel-ax200-com-forbiddenitlwm)
+1. [Rede: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff, Câmera de Continuidade e AWDL (Intel AX200 com ForbiddenItlwm)](#1-rede-wi-fi-bluetooth-airdrop-instant-hotspot-handoff-câmera-de-continuidade-e-awdl-intel-ax200-com-forbiddenitlwm)
 2. [Mission Control, trocar de mesa e janelas com CPU alta (WindowServer)](#2-mission-control-trocar-de-mesa-e-janelas-com-cpu-alta-windowserver)
 3. [Chrome travando: ligar a aceleração de hardware](#3-chrome-travando-ligar-a-aceleração-de-hardware)
 4. [Abrir apps mais rápido (dylib do Vulkan sem 2.964 "binds" inúteis)](#4-abrir-apps-mais-rápido-dylib-do-vulkan-sem-2964-binds-inúteis)
@@ -56,7 +56,7 @@ Regras de segurança:
 
 ---
 
-## 1. Rede: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff e Câmera de Continuidade (Intel AX200 com ForbiddenItlwm)
+## 1. Rede: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff, Câmera de Continuidade e AWDL (Intel AX200 com ForbiddenItlwm)
 **Hardware:** ASUS TUF B550M-PLUS (WI-FI): Intel AX200 (Wi-Fi 6 + Bluetooth) e Realtek 2.5GbE. O cabo (Realtek, `RTL812xLucy.kext`) funciona de cara. **O Wi-Fi NÃO funciona no método padrão, e o AirDrop precisa de um driver que implemente o AWDL** (o Wi-Fi direto da Apple). Aqui está tudo o que tentamos e a configuração final.
 
 | O que tentamos | Resultado |
