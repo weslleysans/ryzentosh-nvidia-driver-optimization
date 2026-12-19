@@ -37,7 +37,7 @@ Regras de segurança:
 - Uma atualização do driver pelo app 1401 sobrescreve os itens 4 e 6. Reaplique depois.
 
 ## Índice
-1. [Rede: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot e Handoff (Intel AX200 com ForbiddenItlwm)](#1-rede-wi-fi-bluetooth-airdrop-instant-hotspot-e-handoff-intel-ax200-com-forbiddenitlwm)
+1. [Rede: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff e Câmera de Continuidade (Intel AX200 com ForbiddenItlwm)](#1-rede-wi-fi-bluetooth-airdrop-instant-hotspot-e-handoff-intel-ax200-com-forbiddenitlwm)
 2. [Mission Control, trocar de mesa e janelas com CPU alta (WindowServer)](#2-mission-control-trocar-de-mesa-e-janelas-com-cpu-alta-windowserver)
 3. [Chrome travando: ligar a aceleração de hardware](#3-chrome-travando-ligar-a-aceleração-de-hardware)
 4. [Abrir apps mais rápido (dylib do Vulkan sem 2.964 "binds" inúteis)](#4-abrir-apps-mais-rápido-dylib-do-vulkan-sem-2964-binds-inúteis)
@@ -53,11 +53,10 @@ Regras de segurança:
 14. [Ligar o TRIM em um SSD SATA genérico](#14-ligar-o-trim-em-um-ssd-sata-genérico)
 15. [Testado e DESCARTADO (para nao perder tempo)](#15-testado-e-descartado-para-nao-perder-tempo)
 16. [Problemas conhecidos: o que testamos, o que tentamos e o que continua sem solução](#16-problemas-conhecidos-o-que-testamos-o-que-tentamos-e-o-que-continua-sem-solução)
-17. [Câmera de Continuidade (iPhone como webcam) em Hackintosh Ryzen + NVIDIA](#17-câmera-de-continuidade-iphone-como-webcam-em-hackintosh-ryzen--nvidia)
 
 ---
 
-## 1. Rede: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot e Handoff (Intel AX200 com ForbiddenItlwm)
+## 1. Rede: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff e Câmera de Continuidade (Intel AX200 com ForbiddenItlwm)
 **Hardware:** ASUS TUF B550M-PLUS (WI-FI): Intel AX200 (Wi-Fi 6 + Bluetooth) e Realtek 2.5GbE. O cabo (Realtek, `RTL812xLucy.kext`) funciona de cara. **O Wi-Fi NÃO funciona no método padrão, e o AirDrop precisa de um driver que implemente o AWDL** (o Wi-Fi direto da Apple). Aqui está tudo o que tentamos e a configuração final.
 
 | O que tentamos | Resultado |
@@ -73,8 +72,9 @@ Regras de segurança:
 - **Instant Hotspot**: o iPhone aparece no menu Wi-Fi e conecta no 4G/5G dele com um clique.
 - Bluetooth (áudio, dispositivos), Handoff e Área de Transferência Universal. Handoff e Continuidade precisam do **Bluetooth do iPhone LIGADO**.
 - As interfaces `awdl0` e `llw0` (usada pela Câmera de Continuidade) são criadas.
+- **Câmera de Continuidade** (iPhone como webcam) no FaceTime, no OBS e no Chrome, por cabo e por Wi-Fi, com três correções extras (veja a parte da Câmera de Continuidade no fim deste item).
 
-**A Câmera de Continuidade agora funciona (veja o item 17).** **O que NÃO funciona:** **Espelhamento do iPhone** (veja 16.8), Sidecar e Universal Control (o autor do driver lista como ainda não suportados; não testamos).
+**O que NÃO funciona:** **Espelhamento do iPhone** (veja 16.8), Sidecar e Universal Control (o autor do driver lista como ainda não suportados; não testamos).
 
 **Instalação** (faça primeiro numa cópia do EFI num pendrive, e guarde um EFI que funcione):
 1. Confira o build do macOS com `sw_vers -buildVersion`: precisa ser um dos builds listados nas releases do projeto (usamos o 25G429). Em outro build o driver funciona só como Wi-Fi comum.
@@ -96,6 +96,25 @@ Esperado: `forbidden-0.8.0-alpha.1`, `BuildCheck` = `verified`, `CoexAdded` = Ye
 **Antes de atualizar o macOS:** inicie uma vez sem as flags `-btleadv*` (e com o BTLEAdvFixup desligado), atualize, e depois confira se o novo build é suportado. Os remendos ficam só na memória; nada é gravado no disco.
 **Resultado:** link Wi-Fi 802.11ax / 160 MHz no canal 64; AirDrop e Instant Hotspot confirmados; `networksetup -getairportnetwork` mostra "not associated" mesmo conectado (defeito só de leitura).
 **Regras:** nunca carregue o `itlwm.kext` junto com AirportItlwm/ForbiddenItlwm. É um software experimental que roda dentro do núcleo do macOS: use primeiro um pendrive.
+
+### Câmera de Continuidade (iPhone como webcam): como fizemos funcionar
+**Precisa da configuração do ForbiddenItlwm acima** (para a parte sem fio). Testado com iPhone 15 Pro (iOS 27.2) no macOS 26.7.4. Funciona pelo **cabo USB** e pelo **Wi-Fi** no FaceTime, no OBS e no Chrome. Nada no volume selado do sistema nem no EFI é alterado: é uma correção por usuário.
+
+**Três causas separadas, achadas uma a uma:**
+1. **O Mac não anunciava nenhum codec de vídeo, então o iPhone não mandava nada** (imagem preta, `start stream failed ... timeout`). O log do `ContinuityCaptureAgent` diz `No supportedPayloads for this hardware` e `Failed to create camera rules!`. O `AVConference` só aceita HEVC quando `-[VCHardwareSettingsMac canDoHEVC]` é verdadeiro, e isso dá falso para a família de CPU definida pelo patch comum do OpenCore "Force CPUFAMILY_INTEL_PENRYN" (`hw.cpufamily` = `0x78ea4fbc`). Correção: fazer `hw.cpufamily` aparecer como Skylake (`0x37fc219f`) **só dentro do `ContinuityCaptureAgent`** (um interposer `DYLD_INSERT_LIBRARIES` no `sysctlbyname`). Não mude o patch do kernel.
+2. **A imagem congelava depois de um instante** (todo quadro falha com `VideoDecoder_VTDecompressionCallback ... status=-12909`, `Decoder returned a NULL frame`). O agente pede ao VideoToolbox um decodificador HEVC só por hardware; o NVDEC HEVC da NVIDIA decodifica os quadros-chave mas devolve `-12909` em todo quadro P do fluxo do iPhone (capturamos o fluxo, remontamos a descrição de formato e decodificamos num programa de teste: o software decodifica 100%, o NVDEC só os quadros-chave). Correção: o mesmo interposer remove `RequireHardwareAcceleratedVideoDecoder` e define `EnableHardwareAcceleratedVideoDecoder = false` em `VTDecompressionSessionCreateWithOptions`. O fluxo é 640x480, então decodificar por software é leve. (Também é um bug que vale relatar ao autor do driver.)
+3. **FaceTime e Photo Booth ficavam pretos quando eram o primeiro app a pedir a câmera depois de plugar o cabo** (OBS e Chrome funcionavam na hora, e o FaceTime funcionava depois se um deles tivesse pedido antes). Depois de trocar o cabo a câmera volta (`wired:1`), mas um app da Apple que já estava aberto não pede o stream de novo. Correção: um programa pequeno em segundo plano (`holder`) que mantém uma sessão de câmera aberta (descartando os quadros) enquanto a câmera do iPhone existir, e se reinicia quando ela some, assim o stream já está ativo quando o FaceTime abre.
+
+**Velocidade no Wi-Fi:** pelo Wi-Fi tivemos só 3-4 quadros/s (~260 kbps) com o roteador no canal 5 GHz 64 / 160 MHz, porque a placa fica alternando entre o canal do roteador e o canal do AWDL (149). **Colocar o canal 5 GHz do roteador em 149 (80 MHz no máximo) resolveu**; a troca é 80 em vez de 160 MHz para o resto da rede.
+
+**Instalar a correção da Câmera de Continuidade** (código em [`scripts/continuity-camera/`](scripts/continuity-camera)):
+```bash
+cd scripts/continuity-camera && ./install.sh
+```
+Depois ligue o iPhone por cabo (ou use o Wi-Fi depois da primeira conexão), bloqueie, segure na horizontal e abra o FaceTime. Precisa das ferramentas de linha de comando do Xcode para compilar os dois programas pequenos.
+**Conferir:** `log stream --predicate 'process == "ContinuityCaptureAgent"'` mostra `Created SW video decoder` e `videoRxAvgFrameRate` perto de 30, e nenhuma linha `NULL frame`.
+**Como desfazer:** `./uninstall.sh` (restaura o serviço da Apple e remove os dois LaunchAgents), ou apague `~/Library/LaunchAgents/com.local.continuity*.plist` e reinicie.
+**Limites conhecidos:** o Photo Booth não mostra a imagem (veja 16.9); sem Espelhamento do iPhone (item 16.8); o início só por Wi-Fi (sem cabo antes) ainda precisa do cabo uma vez porque o telefone reporta `magic:0`; a correção vale só no agente, então não muda a decodificação de nenhum outro app.
 
 ## 2. Mission Control, trocar de mesa e janelas com CPU alta (WindowServer)
 **Sintoma:** Mission Control e animações travam; WindowServer chega a 53-63% de CPU.
@@ -331,25 +350,10 @@ Estes problemas **não estão resolvidos**. Cada um mostra o que foi medido e o 
 - Causa provável (não provada): o recurso precisa de hardware Apple (T2/Secure Enclave) que o Hackintosh não tem.
 - Status: sem solução.
 
-
-## 17. Câmera de Continuidade (iPhone como webcam) em Hackintosh Ryzen + NVIDIA
-**Precisa do item 1** (ForbiddenItlwm, para a parte sem fio). Testado com iPhone 15 Pro (iOS 27.2) no macOS 26.7.4. Funciona pelo **cabo USB** e pelo **Wi-Fi** no FaceTime, no OBS e no Chrome. Nada no volume selado do sistema nem no EFI é alterado: é uma correção por usuário.
-
-**Três causas separadas, achadas uma a uma:**
-1. **O Mac não anunciava nenhum codec de vídeo, então o iPhone não mandava nada** (imagem preta, `start stream failed ... timeout`). O log do `ContinuityCaptureAgent` diz `No supportedPayloads for this hardware` e `Failed to create camera rules!`. O `AVConference` só aceita HEVC quando `-[VCHardwareSettingsMac canDoHEVC]` é verdadeiro, e isso dá falso para a família de CPU definida pelo patch comum do OpenCore "Force CPUFAMILY_INTEL_PENRYN" (`hw.cpufamily` = `0x78ea4fbc`). Correção: fazer `hw.cpufamily` aparecer como Skylake (`0x37fc219f`) **só dentro do `ContinuityCaptureAgent`** (um interposer `DYLD_INSERT_LIBRARIES` no `sysctlbyname`). Não mude o patch do kernel.
-2. **A imagem congelava depois de um instante** (todo quadro falha com `VideoDecoder_VTDecompressionCallback ... status=-12909`, `Decoder returned a NULL frame`). O agente pede ao VideoToolbox um decodificador HEVC só por hardware; o NVDEC HEVC da NVIDIA decodifica os quadros-chave mas devolve `-12909` em todo quadro P do fluxo do iPhone (capturamos o fluxo, remontamos a descrição de formato e decodificamos num programa de teste: o software decodifica 100%, o NVDEC só os quadros-chave). Correção: o mesmo interposer remove `RequireHardwareAcceleratedVideoDecoder` e define `EnableHardwareAcceleratedVideoDecoder = false` em `VTDecompressionSessionCreateWithOptions`. O fluxo é 640x480, então decodificar por software é leve. (Também é um bug que vale relatar ao autor do driver.)
-3. **FaceTime e Photo Booth ficavam pretos quando eram o primeiro app a pedir a câmera depois de plugar o cabo** (OBS e Chrome funcionavam na hora, e o FaceTime funcionava depois se um deles tivesse pedido antes). Depois de trocar o cabo a câmera volta (`wired:1`), mas um app da Apple que já estava aberto não pede o stream de novo. Correção: um programa pequeno em segundo plano (`holder`) que mantém uma sessão de câmera aberta (descartando os quadros) enquanto a câmera do iPhone existir, e se reinicia quando ela some, assim o stream já está ativo quando o FaceTime abre.
-
-**Velocidade no Wi-Fi:** pelo Wi-Fi tivemos só 3-4 quadros/s (~260 kbps) com o roteador no canal 5 GHz 64 / 160 MHz, porque a placa fica alternando entre o canal do roteador e o canal do AWDL (149). **Colocar o canal 5 GHz do roteador em 149 (80 MHz no máximo) resolveu**; a troca é 80 em vez de 160 MHz para o resto da rede.
-
-**Instalar** (código em [`scripts/continuity-camera/`](scripts/continuity-camera)):
-```bash
-cd scripts/continuity-camera && ./install.sh
-```
-Depois ligue o iPhone por cabo (ou use o Wi-Fi depois da primeira conexão), bloqueie, segure na horizontal e abra o FaceTime. Precisa das ferramentas de linha de comando do Xcode para compilar os dois programas pequenos.
-**Conferir:** `log stream --predicate 'process == "ContinuityCaptureAgent"'` mostra `Created SW video decoder` e `videoRxAvgFrameRate` perto de 30, e nenhuma linha `NULL frame`.
-**Como desfazer:** `./uninstall.sh` (restaura o serviço da Apple e remove os dois LaunchAgents), ou apague `~/Library/LaunchAgents/com.local.continuity*.plist` e reinicie.
-**Limites conhecidos:** o Photo Booth ainda não mostra a imagem (pede a câmera, o iPhone conecta, mas não aparece imagem); sem Espelhamento do iPhone (item 16.8); o início só por Wi-Fi (sem cabo antes) ainda precisa do cabo uma vez porque o telefone reporta `magic:0`; a correção vale só no agente, então não muda a decodificação de nenhum outro app.
+**16.9 O Photo Booth mostra imagem preta com a Câmera de Continuidade.** O FaceTime, o OBS e o Chrome mostram a câmera do iPhone (item 1), mas o Photo Booth só mostra preto.
+- Medido: o Photo Booth inicia o stream (o agente recebe ~30 quadros/s), mas o próprio Core Image dele falha ao desenhar: cerca de 490 erros `-[CIContext(CIRenderDestination) _startTaskToRender:...] The destination is nil`.
+- Descartado: a câmera e a rede (outros apps funcionam), a correção do decodificador e o OpenGL (um contexto OpenGL sobre Metal, um contexto Core Image sobre ele e texturas IOSurface em BGRA, `2vuy` e `yuvs` funcionam num programa de teste). Os quadros são `2vuy` 1920x1080 com IOSurface, o que é normal.
+- Status: sem solução; parece um problema de renderização dentro do Photo Booth nesta pilha de GPU. Baixa prioridade, pois os outros apps funcionam.
 
 ## Licença
 Este guia e os scripts de `scripts/` usam a licença [CC BY 4.0](LICENSE). Você pode copiar e adaptar, desde que dê o crédito. O driver do NullMoth **não** faz parte deste repositório e mantém a licença dele.
