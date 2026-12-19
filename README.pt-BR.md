@@ -34,7 +34,7 @@ Regras de segurança:
 - Uma atualização do driver pelo app 1401 sobrescreve os itens 4 e 6. Reaplique depois.
 
 ## Índice
-1. [Rede: Wi-Fi e Bluetooth (Intel AX200), Handoff e Continuidade](#1-rede-wi-fi-e-bluetooth-intel-ax200-handoff-e-continuidade)
+1. [Rede: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot e Handoff (Intel AX200 com ForbiddenItlwm)](#1-rede-wi-fi-bluetooth-airdrop-instant-hotspot-e-handoff-intel-ax200-com-forbiddenitlwm)
 2. [Mission Control, trocar de mesa e janelas com CPU alta (WindowServer)](#2-mission-control-trocar-de-mesa-e-janelas-com-cpu-alta-windowserver)
 3. [Chrome travando: ligar a aceleração de hardware](#3-chrome-travando-ligar-a-aceleração-de-hardware)
 4. [Abrir apps mais rápido (dylib do Vulkan sem 2.964 "binds" inúteis)](#4-abrir-apps-mais-rápido-dylib-do-vulkan-sem-2964-binds-inúteis)
@@ -53,31 +53,45 @@ Regras de segurança:
 
 ---
 
-## 1. Rede: Wi-Fi e Bluetooth (Intel AX200), Handoff e Continuidade
-**Hardware:** ASUS TUF B550M-PLUS (WI-FI): Intel AX200 (Wi-Fi 6 + Bluetooth) e Realtek 2.5GbE. O cabo (Realtek, `RTL812xLucy.kext`) funciona de cara. **O Wi-Fi NÃO funciona com o método padrão.** Aqui está tudo o que tentamos.
+## 1. Rede: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot e Handoff (Intel AX200 com ForbiddenItlwm)
+**Hardware:** ASUS TUF B550M-PLUS (WI-FI): Intel AX200 (Wi-Fi 6 + Bluetooth) e Realtek 2.5GbE. O cabo (Realtek, `RTL812xLucy.kext`) funciona de cara. **O Wi-Fi NÃO funciona no método padrão, e o AirDrop precisa de um driver que implemente o AWDL** (o Wi-Fi direto da Apple). Aqui está tudo o que tentamos e a configuração final.
 
 | O que tentamos | Resultado |
 |---|---|
-| `itlwm.kext` 2.3.0 (o que vem no EFI do 1401 do NullMoth) | **Kernel panic na rede** (`soreceive`). Mantido desligado (`Enabled = false`). |
-| `itlwm` 2.3.0 recompilado com a correção do double free (PR #1078 do OpenIntelWireless/itlwm) + o app HeliPort | **O Mac parou de iniciar** (travou logo depois da linha `placing BAR1`). Desfeito. Depois vimos o mesmo tipo de panic em boots anteriores a essa tentativa, então pode não ter sido a única causa, mas não repita. |
-| **AirportItlwm 2.4.0-alpha** (`laobamac/itlwm`, release `v2.4.0-alpha`) + boot-arg `itlwm_he=1`, `itlwm.kext` desligado | **FUNCIONOU.** A primeira tentativa foi desfeita durante uma fase de panics sem relação (item 12 e o overclock); a segunda funcionou e ficou. |
-| ForbiddenItlwm 0.8.0-alpha.1 (`retropineaple/ForbiddenItlwm`) + BTLEAdvFixup 0.9.14 + `-btleadv` | Preparado e **desfeito antes do primeiro boot**: o único ganho era o AirDrop, e ele mexe no Bluetooth (há issues abertas sobre fones, mouse BLE e bluetoothd). Decisão: ficar com o AirportItlwm. |
+| `itlwm.kext` 2.3.0 (o que vem no EFI 1401 do NullMoth) | **Kernel panic na pilha de rede** (`soreceive`). Mantido desligado (`Enabled = false`). |
+| `itlwm` 2.3.0 recompilado com a correção do double free (PR #1078 do OpenIntelWireless/itlwm) + app HeliPort | **O Mac parou de iniciar** (travou logo depois da linha `placing BAR1`). Revertido. Depois vimos o mesmo tipo de panic em boots anteriores, então talvez não fosse a única causa, mas não repita. |
+| AirportItlwm 2.4.0-alpha (`laobamac/itlwm`) + boot-arg `itlwm_he=1` | Wi-Fi, Bluetooth e Handoff funcionaram. **Sem AWDL**: AirDrop, Câmera de Continuidade e Instant Hotspot não funcionaram. Substituído pelo item abaixo. |
+| **ForbiddenItlwm 0.8.0-alpha.1** (`retropineaple/ForbiddenItlwm`) + BTLEAdvFixup 0.9.14 | **FUNCIONOU. É o que usamos.** Um fork do AirportItlwm com AWDL. |
 
-**O que funciona (AirportItlwm):**
-1. Baixe a release do AirportItlwm para Tahoe na página de releases do projeto e confira o SHA-256 com o publicado lá.
-2. Copie `AirportItlwm.kext` para `EFI/OC/Kexts/`.
-3. No `config.plist`: `Kernel > Add`, adicione `AirportItlwm.kext` com `Enabled = true` e `MinKernel = 25.0.0` (só Tahoe). Mantenha o `itlwm.kext` em `Enabled = false`. **Nunca ligue os dois.**
-4. Adicione o boot-arg `itlwm_he=1` (liga o Wi-Fi 6).
-5. Faça backup da pasta EFI e do `config.plist` antes, e reinicie.
-**Como desfazer:** restaure o backup do `config.plist` (ou ponha `AirportItlwm.kext` em `Enabled = false` e tire o `itlwm_he=1`).
-**Resultado:** 802.11ax, 5 GHz, 160 MHz, taxa do link ~490 Mbps, download ~420 Mbps, upload ~180 Mbps, ping ~2,5 ms, país BR. Observação: o `networksetup -getairportnetwork` diz "not associated" mesmo conectado (defeito de leitura deste driver). A ordem de rede fica Ethernet primeiro, Wi-Fi depois.
-**Regras:** nunca carregue o `itlwm.kext` junto com o AirportItlwm/ForbiddenItlwm. Desligue o `IntelBTPatcher` ao usar o BTLEAdvFixup (o Lilu dá panic com dois plugins no mesmo ponto). Antes de atualizar o macOS, inicie uma vez sem `-btleadv`/BTLEAdvFixup. O `laobamac/itlwm` foi arquivado depois; o ForbiddenItlwm é o fork ativo.
+**O que funciona com o ForbiddenItlwm** (macOS Tahoe 26.7.4, build 25G429, AX200):
+- Wi-Fi 6 (802.11ax, 5 GHz, 160 MHz) pela pilha de Wi-Fi do próprio macOS, com o menu Wi-Fi e sem app extra.
+- **AirDrop**, do iPhone para o Mac e do Mac para o iPhone.
+- **Instant Hotspot**: o iPhone aparece no menu Wi-Fi e conecta no 4G/5G dele com um clique.
+- Bluetooth (áudio, dispositivos), Handoff e Área de Transferência Universal. Handoff e Continuidade precisam do **Bluetooth do iPhone LIGADO**.
+- As interfaces `awdl0` e `llw0` (usada pela Câmera de Continuidade) são criadas.
 
-**Bluetooth (AX200):** funciona com os kexts de Bluetooth da Intel que vêm no EFI do 1401 (`IntelBluetoothFirmware`, `BlueToolFixup`, `IntelBTPatcher`). O áudio funciona.
+**O que NÃO funciona:** **Câmera de Continuidade** (veja 16.9), **Espelhamento do iPhone** (veja 16.8), Sidecar e Universal Control (o autor do driver lista como ainda não suportados; não testamos).
 
-**Handoff e Continuidade (com iPhone):**
-- **Funcionam:** Handoff e Continuidade. Precisam do **Bluetooth do iPhone LIGADO**. Com ele desligado a Continuidade parecia quebrada; ligar resolveu.
-- **NÃO funcionam:** AirDrop (o AirportItlwm não implementa o AWDL; o ForbiddenItlwm diz ter, e não adotamos), Instant Hotspot, Câmera de Continuidade e o **Espelhamento do iPhone** (veja 16.8).
+**Instalação** (faça primeiro numa cópia do EFI num pendrive, e guarde um EFI que funcione):
+1. Confira o build do macOS com `sw_vers -buildVersion`: precisa ser um dos builds listados nas releases do projeto (usamos o 25G429). Em outro build o driver funciona só como Wi-Fi comum.
+2. Baixe na página de releases do projeto os zips **Tahoe** do `ForbiddenItlwm` e do `BTLEAdvFixup`, mais o `SHA256SUMS.txt`, e confira os hashes (`shasum -a 256`).
+3. Copie as duas pastas `.kext` para `EFI/OC/Kexts/`.
+4. No `config.plist`, `Kernel > Add`, nesta ordem: `Lilu`, `IntelBluetoothFirmware`, `BlueToolFixup`, `BTLEAdvFixup`, `ForbiddenItlwm`. Nos dois últimos, `MinKernel` 25.0.0 e `MaxKernel` 25.99.99.
+5. **Desligue** (`Enabled = false`) `AirportItlwm.kext`, `itlwm.kext` e `IntelBTPatcher.kext`. Nunca carregue dois drivers de Wi-Fi juntos, e o `IntelBTPatcher` e o `BTLEAdvFixup` usam a mesma função (o Lilu dá panic com dois plugins no mesmo gancho).
+6. Boot-args: acrescente `-btleadv` (necessário para o AirDrop). Para o Instant Hotspot, acrescente também `-btleadvlocalkeys -btleadvirklist`. Se o seu controlador Bluetooth Intel for `8087:0AAA` e travar com o `-btleadvirklist`, use `-btleadvswirk` junto (o nosso é `8087:0029`, sem problema). Mantenha o `itlwm_he=1` (Wi-Fi 6).
+7. Reinicie.
+
+**Confira se carregou:**
+```bash
+ioreg -l -w0 | grep -E '"ItlwmAWDL(InterfaceBuild|BuildCheck)"|"ITLAWDLCoex(Added|Channel|CountryLearned)"|"BTLEAdv(HookRouted|LocalKeys|IrkPatches)"'
+ifconfig awdl0 | head -2
+```
+Esperado: `forbidden-0.8.0-alpha.1`, `BuildCheck` = `verified`, `CoexAdded` = Yes, `CoexChannel` = 149, `BTLEAdvHookRouted` = 1 (e `LocalKeys`/`IrkPatches` = 1 com as flags do hotspot). A placa aprende o seu país por um roteador próximo; até lá o AirDrop cai para o canal 6 (lento).
+**Teste do AirDrop:** no iPhone, deixe o AirDrop em "Todos por 10 minutos" e envie um arquivo em cada sentido.
+**Como desfazer:** restaure o backup do `config.plist` (ou ponha `ForbiddenItlwm.kext` e `BTLEAdvFixup.kext` em `Enabled = false`, ligue o `AirportItlwm.kext` e o `IntelBTPatcher.kext`, e tire os boot-args `-btleadv*`).
+**Antes de atualizar o macOS:** inicie uma vez sem as flags `-btleadv*` (e com o BTLEAdvFixup desligado), atualize, e depois confira se o novo build é suportado. Os remendos ficam só na memória; nada é gravado no disco.
+**Resultado:** link Wi-Fi 802.11ax / 160 MHz no canal 64; AirDrop e Instant Hotspot confirmados; `networksetup -getairportnetwork` mostra "not associated" mesmo conectado (defeito só de leitura).
+**Regras:** nunca carregue o `itlwm.kext` junto com AirportItlwm/ForbiddenItlwm. É um software experimental que roda dentro do núcleo do macOS: use primeiro um pendrive.
 
 ## 2. Mission Control, trocar de mesa e janelas com CPU alta (WindowServer)
 **Sintoma:** Mission Control e animações travam; WindowServer chega a 53-63% de CPU.
@@ -307,10 +321,17 @@ Estes problemas **não estão resolvidos**. Cada um mostra o que foi medido e o 
 
 **16.7 Hackintosh não tem Neural Engine.** Recursos que o usam caem para a CPU: a análise do Texto ao Vivo (`mediaanalysisd`) e o Quick Look em vídeo. Desligamos os dois (item 10). Não há correção de GPU/driver para isso.
 
-**16.8 O Espelhamento do iPhone não funciona.** O app pede a senha do Mac e depois mostra "Não é possível conectar ao iPhone". O Handoff e a Continuidade funcionam (item 1), então a ligação com o iPhone, o Bluetooth e o Wi-Fi estão bons.
-- Tentado: conferir o Bluetooth ligado no iPhone (resolveu a Continuidade, não o Espelhamento); comparar o AirportItlwm com o ForbiddenItlwm (nenhum relato do Espelhamento funcionando em nenhum dos dois, e há uma issue aberta do ForbiddenItlwm sobre Screen Mirroring).
-- Causa provável (não provada): o recurso pode exigir hardware Apple ou suporte do Secure Enclave que o Hackintosh não tem. Não achamos relato de Hackintosh em que funcione.
-- Situação: sem solução.
+**16.8 O Espelhamento do iPhone não funciona.** O app pede a senha do Mac e depois mostra "Não foi possível conectar ao iPhone". Wi-Fi, Bluetooth, AirDrop, Instant Hotspot e Handoff funcionam (item 1) e a interface AWDL está ativa, então os links de rádio estão bons.
+- Tentamos: conferir o Bluetooth ligado no iPhone (consertou a Continuidade, não o Espelhamento); AirportItlwm e depois ForbiddenItlwm (o AirDrop funciona, o Espelhamento continua falhando; o projeto ForbiddenItlwm tem uma issue aberta sobre Screen Mirroring).
+- Contorno conhecido, que não usamos: o projeto da comunidade **Mirra** (`eiyuumiru/Mirra`) faz o Espelhamento funcionar em Hackintosh, mas precisa de um **segundo iPhone com jailbreak** como "ponte" para a parte de criptografia que o chip T2 faria, SIP parcialmente desligado e AWDL funcionando. Não temos iPhone com jailbreak, então não testamos.
+- Causa provável (não provada): o recurso precisa de hardware Apple (T2/Secure Enclave) que o Hackintosh não tem.
+- Status: sem solução.
+
+**16.9 A Câmera de Continuidade (iPhone como webcam) não funciona.** O Photo Booth e o FaceTime mostram "Nenhuma câmera disponível" e nunca listam o iPhone.
+- O que funciona: o lado do driver. A `llw0` (a interface da Câmera de Continuidade) é criada e está ativa (`ItlwmLLWActive` = Yes) e o compartilhamento de PHY (RTG) está ligado. O macOS **enxerga** o iPhone por perto (o `ContinuityCaptureAgent` o lista como `Wireless:1 Nearby:1`, com o flag `WiFiP2P`).
+- O que falha: o macOS nunca publica a câmera porque o iPhone é reportado como `magic:0`. O log diz `skip headless device publishing in non magic, non wired state`. "Magic" é o iPhone avisando que está bloqueado, na horizontal, parado e pronto para ser câmera. Ficou em 0 mesmo com o iPhone nessa posição.
+- Causas possíveis, nenhuma provada: o iPhone está com iOS 27.2 e o Mac com macOS 26.7.4 (iPhone mais novo que o Mac); ou os flags de estado BLE do iPhone não estão sendo lidos pela pilha Bluetooth com os remendos da Intel. Não testado: iPhone com outra versão de iOS, ou conexão por cabo (USB).
+- Status: sem solução. Ideias são bem-vindas (testar com outro iPhone/iOS, ou acompanhar as linhas de log `CMContinuityCaptureMagicStateMonitor`).
 
 ## Licença
 Este guia e os scripts de `scripts/` usam a licença [CC BY 4.0](LICENSE). Você pode copiar e adaptar, desde que dê o crédito. O driver do NullMoth **não** faz parte deste repositório e mantém a licença dele.
