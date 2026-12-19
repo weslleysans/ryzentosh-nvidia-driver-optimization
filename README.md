@@ -55,7 +55,8 @@ Safety rules:
 18. [TRIM on a SATA SSD (applied and verified: TRIM Support = Yes)](#18-trim-on-a-sata-ssd-applied-and-verified-trim-support--yes)
 19. [Tested and DISCARDED (to save you time)](#19-tested-and-discarded-to-save-you-time)
 20. [Chrome on heavy WebGL sites (e.g. landonorris.com)](#20-chrome-on-heavy-webgl-sites-eg-landonorriscom)
-21. [Known issues: what we tested, what we tried, and what is still unsolved](#21-known-issues-what-we-tested-what-we-tried-and-what-is-still-unsolved)
+21. [Network: Wi-Fi and Bluetooth (Intel AX200), Handoff and Continuity](#21-network-wi-fi-and-bluetooth-intel-ax200-handoff-and-continuity)
+22. [Known issues: what we tested, what we tried, and what is still unsolved](#22-known-issues-what-we-tested-what-we-tried-and-what-is-still-unsolved)
 
 ---
 
@@ -279,27 +280,58 @@ macOS shows "TRIM Support: No" on SSDs it does not recognize. `sudo trimforce en
 **What did not help:** `NVRM_EVENT_WAIT=1`, and the other `nvrm610.conf` switches tried (see item 19). `NVMTL_NO_BINDLESS=1` breaks Chrome (item 12).
 **Conclusion:** the bottleneck is in the driver (waiting on the GPU and CPU-side texture copies), not in a configuration setting. Tip: close WebGL tabs you do not use.
 
-## 21. Known issues: what we tested, what we tried, and what is still unsolved
+## 21. Network: Wi-Fi and Bluetooth (Intel AX200), Handoff and Continuity
+**Hardware:** ASUS TUF B550M-PLUS (WI-FI): Intel AX200 (Wi-Fi 6 + Bluetooth) and Realtek 2.5GbE. The cable (Realtek, `RTL812xLucy.kext`) works from the start. **Wi-Fi does NOT work with the default method.** Here is everything we tried.
+
+| What we tried | Result |
+|---|---|
+| `itlwm.kext` 2.3.0 (the one shipped in the NullMoth 1401 EFI) | **Kernel panic in the network stack** (`soreceive`). Kept disabled (`Enabled = false`). |
+| `itlwm` 2.3.0 rebuilt with the double-free fix (PR #1078 of OpenIntelWireless/itlwm) + the HeliPort app | **The Mac stopped booting** (stuck right after the `placing BAR1` line). Reverted. Later we saw the same panic type in boots before this attempt, so it may not have been the only cause, but do not repeat it. |
+| **AirportItlwm 2.4.0-alpha** (`laobamac/itlwm`, release `v2.4.0-alpha`) + boot-arg `itlwm_he=1`, `itlwm.kext` disabled | **WORKED.** The first try was rolled back during a period of unrelated boot panics (item 13 and the overclock); the second try worked and stayed. |
+| ForbiddenItlwm 0.8.0-alpha.1 (`retropineaple/ForbiddenItlwm`) + BTLEAdvFixup 0.9.14 + `-btleadv` | Prepared and **undone before the first boot**: its only gain was AirDrop, and it changes the Bluetooth stack (open issues about headphones, BLE mouse and bluetoothd). Decision: stay with AirportItlwm. |
+
+**What works (AirportItlwm):**
+1. Download the AirportItlwm release for Tahoe from the project's releases page and check its SHA-256 against the one published there.
+2. Copy `AirportItlwm.kext` to `EFI/OC/Kexts/`.
+3. In `config.plist`: `Kernel > Add`, add `AirportItlwm.kext` with `Enabled = true` and `MinKernel = 25.0.0` (Tahoe only). Keep `itlwm.kext` at `Enabled = false`. **Never enable both.**
+4. Add the boot-arg `itlwm_he=1` (turns on Wi-Fi 6).
+5. Back up the EFI folder and `config.plist` first, and reboot.
+**How to undo:** restore the `config.plist` backup (or set `AirportItlwm.kext` to `Enabled = false` and remove `itlwm_he=1`).
+**Result:** 802.11ax, 5 GHz, 160 MHz, link rate ~490 Mbps, download ~420 Mbps, upload ~180 Mbps, ping ~2.5 ms, country BR. Note: `networksetup -getairportnetwork` prints "not associated" even when connected (a read-out bug of this driver). The network order stays Ethernet first, Wi-Fi second.
+**Rules:** never load `itlwm.kext` together with AirportItlwm/ForbiddenItlwm. Turn off `IntelBTPatcher` when using BTLEAdvFixup (Lilu panics with two plugins on the same hook). Before a macOS update, boot once without `-btleadv`/BTLEAdvFixup. `laobamac/itlwm` was archived later; ForbiddenItlwm is the active fork.
+
+**Bluetooth (AX200):** works with the Intel Bluetooth kexts that ship in the 1401 EFI (`IntelBluetoothFirmware`, `BlueToolFixup`, `IntelBTPatcher`). Audio works.
+
+**Handoff and Continuity (with an iPhone):**
+- **Works:** Handoff and Continuity. They need the **iPhone's Bluetooth turned ON**. When it was off, Continuity looked broken; turning it on fixed it.
+- **Does NOT work:** AirDrop (AWDL is not implemented by AirportItlwm; ForbiddenItlwm reports it, we did not adopt it), Instant Hotspot, Continuity Camera, and **iPhone Mirroring** (see 22.8).
+
+## 22. Known issues: what we tested, what we tried, and what is still unsolved
 These problems are **not fixed**. Each one lists what was measured and what was tried, so you do not repeat it. Ideas and results are welcome.
 
-**21.1 igloo.inc loses the WebGL context (driver bug).** About 2 s after loading, the GPU faults (`channel FAULTED`, `MMU fault addr 0x0 type FAULT_PDE`), the GPU process restarts, and Chrome blocks WebGL on that page ("caused context loss and was blocked"). Reproduced 5 out of 5 times in a clean Chrome profile.
+**22.1 igloo.inc loses the WebGL context (driver bug).** About 2 s after loading, the GPU faults (`channel FAULTED`, `MMU fault addr 0x0 type FAULT_PDE`), the GPU process restarts, and Chrome blocks WebGL on that page ("caused context loss and was blocked"). Reproduced 5 out of 5 times in a clean Chrome profile.
 - Found: the failing dispatch is ANGLE's `fixIndexBuffer` compute kernel (the two earlier dispatches complete); a slot the shader uses is not bound, so the address is 0. GPU and VRAM usage were low, so it is not load or memory.
 - Tried, all still fail: `NVMTL_FC_SPEC`, `ASYNC_COMMIT=0`, `NO_BUFREUSE=1`, `GSUB_HOSTPTR_LIFT=0`, `RES2_WS=0`, `ZERO_FILL=0`, `GSUB_INFLIGHT=1`, `ARGBUF_SAMPLERS=1`. `NVMTL_NO_BINDLESS=1` shows "0 faults" only because Chrome dies earlier (`vkCreateGraphicsPipelines` fails). ANGLE on Vulkan is not allowed in Chrome for Mac. lldb and dtrace did not catch the failing call.
 - Status: needs a fix in the driver (the unbound descriptor slot in `fixIndexBuffer`). No related NullMoth issue mentions igloo or `fixIndexBuffer`.
 
-**21.2 Chrome stutters on heavy WebGL sites (landonorris.com).** See item 20. The driver waits on the GPU fence and copies CPU-written textures. Tried and no gain: `NVRM_EVENT_WAIT=1`; forcing GPU rasterization/zero-copy made it worse. Not tried: changing the driver's texture upload path.
+**22.2 Chrome stutters on heavy WebGL sites (landonorris.com).** See item 20. The driver waits on the GPU fence and copies CPU-written textures. Tried and no gain: `NVRM_EVENT_WAIT=1`; forcing GPU rasterization/zero-copy made it worse. Not tried: changing the driver's texture upload path.
 
-**21.3 Switching desktops from the top of Mission Control is smoother than before but not 144 fps.** Measured about 65-75 frames/s with a few apps open (target 144), with 20-40 ms hitches. A 13 s profile showed ~60% of the time in Apple's CoreAnimation on the CPU (one Ryzen 3600 thread) and ~40% in the driver.
+**22.3 Switching desktops from the top of Mission Control is smoother than before but not 144 fps.** Measured about 65-75 frames/s with a few apps open (target 144), with 20-40 ms hitches. A 13 s profile showed ~60% of the time in Apple's CoreAnimation on the CPU (one Ryzen 3600 thread) and ~40% in the driver.
 - Tried: the sysctl fix (item 9, a big improvement for Dock switching), host pages share (item 1), surface import cache (item 5), DOCP 3200 MHz (no effect on this, no harm either). "Reduce Motion" gave a better median but a 928 ms stall, so it was reverted.
 - Not solved: the remaining cost is mostly Apple's CPU code, plus the driver's synchronous upload for WindowServer surfaces.
 
-**21.4 Why the BAR1 hang stopped is not fully proven.** Blocking the NVMe drive fixed it (item 13), but we did not isolate which of the three changes (NVMe block, Global C-state off, PSU idle setting) did it, or whether the real cause is Windows Fast Startup, SSD firmware or NVMeFix.
+**22.4 Why the BAR1 hang stopped is not fully proven.** Blocking the NVMe drive fixed it (item 13), but we did not isolate which of the three changes (NVMe block, Global C-state off, PSU idle setting) did it, or whether the real cause is Windows Fast Startup, SSD firmware or NVMeFix.
 
-**21.5 Inconclusive tests.** `NVMTL_ASYNC_SURFACE_UPLOAD=1` and `NVRM_610_BOOST=hold` for WindowServer. The first desktop-switching test was wrong (it did not click the top-bar desktops), so the conclusion was withdrawn. The valid method is in item 19. Retesting needs one reboot per variant.
+**22.5 Inconclusive tests.** `NVMTL_ASYNC_SURFACE_UPLOAD=1` and `NVRM_610_BOOST=hold` for WindowServer. The first desktop-switching test was wrong (it did not click the top-bar desktops), so the conclusion was withdrawn. The valid method is in item 19. Retesting needs one reboot per variant.
 
-**21.6 The Windows NVMe drive is invisible in macOS.** This is the price of the item 13 fix. Reading Windows files from macOS is not possible while the block is on.
+**22.6 The Windows NVMe drive is invisible in macOS.** This is the price of the item 13 fix. Reading Windows files from macOS is not possible while the block is on.
 
-**21.7 No Neural Engine on a Hackintosh.** Features that use it fall back to the CPU: Live Text analysis (`mediaanalysisd`) and Quick Look on video. We disabled them (items 11 and 15). They have no GPU/driver fix.
+**22.7 No Neural Engine on a Hackintosh.** Features that use it fall back to the CPU: Live Text analysis (`mediaanalysisd`) and Quick Look on video. We disabled them (items 11 and 15). They have no GPU/driver fix.
+
+**22.8 iPhone Mirroring does not work.** The Mirroring app asks for the Mac password, then shows "Unable to connect to iPhone". Handoff and Continuity work (item 21), so the iPhone, Bluetooth and Wi-Fi links are fine.
+- Tried: checking that Bluetooth is on in the iPhone (fixed Continuity, did not fix Mirroring); comparing AirportItlwm with ForbiddenItlwm (no report of Mirroring working on either, and an open ForbiddenItlwm issue about Screen Mirroring).
+- Likely cause (not proven): the feature may need Apple hardware or Secure Enclave support that a Hackintosh does not have. We did not find a Hackintosh report of it working.
+- Status: unsolved.
 
 ## License
 This guide and the scripts in `scripts/` are licensed under [CC BY 4.0](LICENSE). You may copy and adapt them, as long as you give credit. The NullMoth driver is **not** part of this repository and keeps its own license.
