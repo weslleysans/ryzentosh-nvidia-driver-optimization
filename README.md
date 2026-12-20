@@ -53,7 +53,7 @@ Safety rules:
 14. [Turn on TRIM on a generic SATA SSD](#14-turn-on-trim-on-a-generic-sata-ssd)
 15. [Tested and DISCARDED (to save you time)](#15-tested-and-discarded-to-save-you-time)
 16. [Known issues: what we tested, what we tried, and what is still unsolved](#16-known-issues-what-we-tested-what-we-tried-and-what-is-still-unsolved)
-17. [Virtualization on an AMD Ryzen (Android emulator, Hypervisor.framework with AMDZenHV)](#17-virtualization-on-an-amd-ryzen-android-emulator-hypervisorframework-with-amdzenhv)
+17. [Virtualization on an AMD Ryzen (Docker Desktop, Android emulator with GPU and all cores; Hypervisor.framework with AMDHV)](#17-virtualization-on-an-amd-ryzen-docker-desktop-android-emulator-with-gpu-and-all-cores-hypervisorframework-with-amdhv)
 
 ---
 
@@ -328,6 +328,10 @@ macOS shows "TRIM Support: No" on SSDs it does not recognize. `sudo trimforce en
 - **Chrome raster/canvas flags** (`--disable-gpu-rasterization`, `--disable-accelerated-2d-canvas`, `--num-raster-threads=8`, `--disable-zero-copy`) and driver variables for Chrome (`NVMTL_ASYNC_TEX_UPLOAD`, `NVMTL_GSUB_INFLIGHT=2/4`, `NVMTL_PRESENT_INLINE`, `NVMTL_ASYNC_COMMIT`, `NVRM_610_BOOST=hold`): no change when scrolling a heavy WebGL site (all within noise, ~95-105 fps). The limit is the Chrome GPU-process main thread (`CrGpuMain`, ~100% busy: frame composition + WebGL + raster, ~1500 GPU submits per second at 0.15-0.3 ms each in the driver). Measured with isolated Chrome + `chrome://tracing` categories over DevTools (`Tracing.start`).
 - **Removing AMFI args** and **switching Wi-Fi to `itlwm`**: do not (ForbiddenItlwm works).
 - **Correct test method for switching desktops from the top bar:** open Mission Control and CLICK the desktop thumbnails at the top (do not drag sideways or toggle ctrl+arrow), counting WindowServer frames per second (`debug.nvaccel_iop_flips`).
+- **AMDZenHV for Docker Desktop:** it boots the Android emulator (item 17 before this change) but the Docker Desktop VM never starts (0% CPU, empty console); the Docker HyperKit engine refuses `AuthenticAMD`. AMDHV runs both. Do not enable both kexts.
+- **Emulator `-gpu host` with the stock SDK files:** hangs (LLVM clash) or shows a black window; `-gpu host -feature -Vulkan` stops the hang but the guest stays offline. Fixed by the three steps of item 17.
+- **`amdhv_asid=0` boot-arg, running Docker at the same time, uptime-dependent boots, a kext reset race** (all tried while chasing the 4-core boot failure): none was the cause. The cause was the vCPU numbering (item 17).
+- **Naming the vCPU threads to order them** (`pthread_getname_np` in `hv_vcpu_create`): the QEMU threads have no name yet at that moment. Sorting by thread address works.
 
 ## 16. Known issues: what we tested, what we tried, and what is still unsolved
 These problems are **not fixed**. Each one lists what was measured and what was tried, so you do not repeat it. Ideas and results are welcome.
@@ -362,23 +366,34 @@ These problems are **not fixed**. Each one lists what was measured and what was 
 - Ruled out: the camera and network (other apps work), the decoder fix, and OpenGL (an OpenGL-on-Metal context, a Core Image context on it, and IOSurface textures in BGRA, `2vuy` and `yuvs` all work in a test program). The frames are `2vuy` 1920x1080 with an IOSurface, which is normal.
 - Status: unsolved; looks like a rendering problem inside Photo Booth on this GPU stack. Low priority since other apps work.
 
-## 17. Virtualization on an AMD Ryzen (Android emulator, Hypervisor.framework with AMDZenHV)
-**Symptom:** the Android emulator fails with `HVF error: HV_ERROR`, and in software mode (`-accel off`) it is unusable (it did not finish booting in over 4 minutes). **Cause:** on AMD CPUs macOS reports `kern.hv_support: 0`, because Apple's Hypervisor.framework only supports Intel VT-x.
-**Fix:** the kext **AMDZenHV** (project [Dino-VN/AMDZen](https://github.com/Dino-VN/AMDZen), v0.0.4) implements AMD-V (SVM) with nested paging for Hypervisor.framework. It needs no boot-arg.
-1. Copy `AMDZenHV.kext` to `EFI/OC/Kexts/`.
-2. In `config.plist`, add an entry under Kernel > Add: `BundlePath` `AMDZenHV.kext`, `ExecutablePath` `Contents/MacOS/AMDZenHV`, `PlistPath` `Contents/Info.plist`, `Arch` `x86_64`, `MinKernel` `20.0.0`, `Enabled` true.
-3. Reboot and check: `sysctl kern.hv_support kern.amdzenhv.status` must print `1` and `active`.
+## 17. Virtualization on an AMD Ryzen (Docker Desktop, Android emulator with GPU and all cores; Hypervisor.framework with AMDHV)
+**Symptom:** the Android emulator fails with `HVF error: HV_ERROR` (in software mode, `-accel off`, it is unusable) and Docker Desktop cannot start its VM. **Cause:** on AMD CPUs macOS reports `kern.hv_support: 0`, because Apple's Hypervisor.framework only supports Intel VT-x.
+**Fix:** the kext **AMDHV 0.7.2** ([nofendian17/amdhv](https://github.com/nofendian17/amdhv), MIT) implements AMD-V (SVM) with nested paging behind the unmodified Hypervisor.framework. It replaced AMDZenHV in this guide (see "Tested and discarded" below: AMDZenHV boots the emulator but Docker Desktop's VM never starts).
+1. In the BIOS, turn on **SVM Mode**.
+2. Build the kext (`make kext` in the project; needs the Xcode command line tools) and copy `AMDHV.kext` to `EFI/OC/Kexts/`.
+3. In `config.plist`, add an entry under Kernel > Add: `BundlePath` `AMDHV.kext`, `ExecutablePath` `Contents/MacOS/AMDHV`, `PlistPath` `Contents/Info.plist`, `Arch` `x86_64`, `Enabled` true. If you had AMDZenHV, set it to `Enabled` false: the two do not work together.
+4. Add the boot-args `amdhv_enable_svm=1 amdhv_hv=1`.
+5. Reboot, then check: `sysctl kern.hv_support` must print `1`, and `sudo build/amd-info` must show SVM active on every CPU. Start Docker or the emulator only after the boot has finished.
+Test it first from a separate USB stick with its own EFI, and keep an EFI without the kext: a kernel bug is a panic.
 
-**Measured result (Ryzen 5 3600, macOS 26.7.4):** `kern.hv_support` went from 0 to 1 and the Android emulator (Pixel 7, Android 36, x86_64) boots with hardware acceleration in about 50-105 s, instead of never finishing in software mode.
-**Limits we saw:** the project reports tests on a Zen 3 (Ryzen 7 5700X); we confirmed it on a Zen 2. In our tests the emulator option `-gpu host` crashed the emulator (SIGILL inside `libgfxstream_backend.dylib`), so do not assume every GPU mode works. We tested the kext from a separate test USB first; do the same before putting it on your main EFI.
-**How to undo:** delete the config entry (or set `Enabled` to false) and remove the kext, then reboot.
+**Docker Desktop (4.103, Virtualization.framework):** works with no other change. Verified: `docker run hello-world`, `nginx` answering HTTP 200, and `docker run --platform linux/amd64 alpine uname -m` printing `x86_64`. It runs at the same time as the emulator.
+
+**Android emulator with the host GPU and all cores.** With AMDHV the emulator boots in hardware mode, but three problems appear when you want the RTX GPU (`-gpu host`) instead of the slow software renderer. All three are fixed without touching the kext:
+- **Hang at start (the emulator is killed after ~50 s).** The emulator loads `lib64/vulkan/libLLVM.dylib` (LLVM 21, used by the software Vulkan) in the same process in which the NVIDIA driver loads Apple's own LLVM. Both register the same LLVM command-line options and the main thread loops forever in `llvm::cl::AddLiteralOption`. Fix: `mv ~/Library/Android/sdk/emulator/lib64/vulkan/libLLVM.dylib libLLVM.dylib.off` (run it from that folder). The software Vulkan modes stop working; `-gpu swiftshader_indirect` does not need that file. Updating the emulator in the SDK Manager can bring the file back: repeat the `mv`.
+- **The emulator window is black** although the guest runs (`adb exec-out screencap` is normal). The guest textures are correct; the shader gfxstream uses to draw them into the window renders black on this driver (and the first draw returns `GL_INVALID_OPERATION`). The hook [`scripts/android-emulator/window-blit.c`](scripts/android-emulator/window-blit.c) replaces only that draw call by a `glBlitFramebuffer` of the same texture. Measured on the guest while scrolling the launcher: median frame 22 ms with the GPU and the hook, against 150 ms with `swiftshader_indirect`; the window is also visibly smoother.
+- **With 4 or more cores the boot fails about 4 times out of 5** (adb stays `offline`, the log shows `Unimplemented handler`); with 1 or 2 cores it always works. The kext's own trace showed that in the bad boots the BIOS ran on a vCPU other than vCPU 0. The kext numbers the vCPUs in the order the QEMU threads call `hv_vcpu_create`, and the threads race. The hook [`scripts/android-emulator/vcpu-order.c`](scripts/android-emulator/vcpu-order.c) makes that call in thread-creation order (it sorts the threads by their address; this is an assumption that we confirmed only by the result). Result: 8 boots out of 8 with 4 cores (it was about 1 in 5), and `adb shell nproc` prints 4.
+Use both hooks through the launcher [`scripts/android-emulator/run-emulator.sh`](scripts/android-emulator/run-emulator.sh) (`./run-emulator.sh <AVD name>`; it builds the two dylibs the first time and reads the number of cores from the AVD). Stop the emulator with `adb emu kill`; do not use `pkill` (it leaves a crash dialog that blocks the next boot), and if a hung emulator does not answer, `kill -9` its pid.
+
+**Measured result (Ryzen 5 3600, macOS 26.7.4):** `kern.hv_support` 0 -> 1; Docker Desktop runs; Android emulator (Pixel, Android 36, x86_64) boots in about 60 s with the RTX 3070 (`GLES: NVIDIA GeForce RTX 3070 (NVMTL over NVK)`), 4 cores and a visible window.
+**How to undo:** set the AMDHV entry to `Enabled` false (or restore the previous `config.plist`), remove the boot-args, reboot; rename `libLLVM.dylib.off` back.
+**Open points:** why the gfxstream shader draws black on the NVMTL driver is not known (the blit is a workaround, not a fix), and the thread-address ordering of `vcpu-order.c` is an unproven assumption. See also item 15.
 
 ## Credits
 This guide only documents how we set things up and what we measured. The hard work was done by others:
 - **[ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)** and **BTLEAdvFixup** (AWDL, AirDrop, Instant Hotspot and Continuity Camera over Intel Wi-Fi), by `retropineaple` and contributors. GPL-2.0.
 - **[itlwm / AirportItlwm](https://github.com/OpenIntelWireless/itlwm)** by OpenIntelWireless, and the AirportItlwm fork by [laobamac](https://github.com/laobamac/itlwm). GPL-2.0.
 - **[IntelBluetoothFirmware](https://github.com/OpenIntelWireless/IntelBluetoothFirmware)** (OpenIntelWireless) and **[Lilu](https://github.com/acidanthera/Lilu)** (Acidanthera).
-- **[AMDZenHV (AMDZen)](https://github.com/Dino-VN/AMDZen)** by Dino-VN (AMD-V for Hypervisor.framework, item 17).
+- **[AMDHV](https://github.com/nofendian17/amdhv)** by nofendian17, MIT (AMD-V for Hypervisor.framework, item 17), and **[AMDZenHV (AMDZen)](https://github.com/Dino-VN/AMDZen)** by Dino-VN, the first kext we tried (it boots the emulator but not Docker).
 - **[NullMoth NVIDIA driver](https://github.com/nullmoth/nvidia-macos-driver)** (see the top of this guide).
 
 ## License
