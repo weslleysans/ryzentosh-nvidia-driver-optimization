@@ -53,7 +53,8 @@ Safety rules:
 14. [Turn on TRIM on a generic SATA SSD](#14-turn-on-trim-on-a-generic-sata-ssd)
 15. [Tested and DISCARDED (to save you time)](#15-tested-and-discarded-to-save-you-time)
 16. [Known issues: what we tested, what we tried, and what is still unsolved](#16-known-issues-what-we-tested-what-we-tried-and-what-is-still-unsolved)
-17. [Virtualization on an AMD Ryzen (Docker Desktop, Android emulator with GPU and all cores; Hypervisor.framework with AMDHV)](#17-virtualization-on-an-amd-ryzen-docker-desktop-android-emulator-with-gpu-and-all-cores-hypervisorframework-with-amdhv)
+17. [Virtualization on an AMD Ryzen (Hypervisor.framework with AMDHV; Android emulator with GPU and all cores)](#17-virtualization-on-an-amd-ryzen-hypervisorframework-with-amdhv-android-emulator-with-gpu-and-all-cores)
+18. [Docker Desktop on an AMD Ryzen Hackintosh](#18-docker-desktop-on-an-amd-ryzen-hackintosh)
 
 ---
 
@@ -366,9 +367,9 @@ These problems are **not fixed**. Each one lists what was measured and what was 
 - Ruled out: the camera and network (other apps work), the decoder fix, and OpenGL (an OpenGL-on-Metal context, a Core Image context on it, and IOSurface textures in BGRA, `2vuy` and `yuvs` all work in a test program). The frames are `2vuy` 1920x1080 with an IOSurface, which is normal.
 - Status: unsolved; looks like a rendering problem inside Photo Booth on this GPU stack. Low priority since other apps work.
 
-## 17. Virtualization on an AMD Ryzen (Docker Desktop, Android emulator with GPU and all cores; Hypervisor.framework with AMDHV)
+## 17. Virtualization on an AMD Ryzen (Hypervisor.framework with AMDHV; Android emulator with GPU and all cores)
 **Symptom:** the Android emulator fails with `HVF error: HV_ERROR` (in software mode, `-accel off`, it is unusable) and Docker Desktop cannot start its VM. **Cause:** on AMD CPUs macOS reports `kern.hv_support: 0`, because Apple's Hypervisor.framework only supports Intel VT-x.
-**Fix:** the kext **AMDHV 0.7.2** ([nofendian17/amdhv](https://github.com/nofendian17/amdhv), MIT) implements AMD-V (SVM) with nested paging behind the unmodified Hypervisor.framework. It replaced AMDZenHV in this guide (see "Tested and discarded" below: AMDZenHV boots the emulator but Docker Desktop's VM never starts).
+**Fix:** the kext **AMDHV 0.7.2** ([nofendian17/amdhv](https://github.com/nofendian17/amdhv), MIT) implements AMD-V (SVM) with nested paging behind the unmodified Hypervisor.framework. It replaced AMDZenHV in this guide (see item 15: AMDZenHV boots the emulator but Docker Desktop's VM never starts).
 1. In the BIOS, turn on **SVM Mode**.
 2. Build the kext (`make kext` in the project; needs the Xcode command line tools) and copy `AMDHV.kext` to `EFI/OC/Kexts/`.
 3. In `config.plist`, add an entry under Kernel > Add: `BundlePath` `AMDHV.kext`, `ExecutablePath` `Contents/MacOS/AMDHV`, `PlistPath` `Contents/Info.plist`, `Arch` `x86_64`, `Enabled` true. If you had AMDZenHV, set it to `Enabled` false: the two do not work together.
@@ -376,7 +377,7 @@ These problems are **not fixed**. Each one lists what was measured and what was 
 5. Reboot, then check: `sysctl kern.hv_support` must print `1`, and `sudo build/amd-info` must show SVM active on every CPU. Start Docker or the emulator only after the boot has finished.
 Test it first from a separate USB stick with its own EFI, and keep an EFI without the kext: a kernel bug is a panic.
 
-**Docker Desktop (4.103, Virtualization.framework):** works with no other change. Verified: `docker run hello-world`, `nginx` answering HTTP 200, and `docker run --platform linux/amd64 alpine uname -m` printing `x86_64`. It runs at the same time as the emulator.
+**Docker Desktop:** it works with this same kext and no other change; it has its own item, [18. Docker Desktop on an AMD Ryzen Hackintosh](#18-docker-desktop-on-an-amd-ryzen-hackintosh).
 
 **Android emulator with the host GPU and all cores.** With AMDHV the emulator boots in hardware mode, but three problems appear when you want the RTX GPU (`-gpu host`) instead of the slow software renderer. All three are fixed without touching the kext:
 - **Hang at start (the emulator is killed after ~50 s).** The emulator loads `lib64/vulkan/libLLVM.dylib` (LLVM 21, used by the software Vulkan) in the same process in which the NVIDIA driver loads Apple's own LLVM. Both register the same LLVM command-line options and the main thread loops forever in `llvm::cl::AddLiteralOption`. Fix: `mv ~/Library/Android/sdk/emulator/lib64/vulkan/libLLVM.dylib libLLVM.dylib.off` (run it from that folder). The software Vulkan modes stop working; `-gpu swiftshader_indirect` does not need that file. Updating the emulator in the SDK Manager can bring the file back: repeat the `mv`.
@@ -387,6 +388,18 @@ Use both hooks through the launcher [`scripts/android-emulator/run-emulator.sh`]
 **Measured result (Ryzen 5 3600, macOS 26.7.4):** `kern.hv_support` 0 -> 1; Docker Desktop runs; Android emulator (Pixel, Android 36, x86_64) boots in about 60 s with the RTX 3070 (`GLES: NVIDIA GeForce RTX 3070 (NVMTL over NVK)`), 4 cores and a visible window.
 **How to undo:** set the AMDHV entry to `Enabled` false (or restore the previous `config.plist`), remove the boot-args, reboot; rename `libLLVM.dylib.off` back.
 **Open points:** why the gfxstream shader draws black on the NVMTL driver is not known (the blit is a workaround, not a fix), and the thread-address ordering of `vcpu-order.c` is an unproven assumption. See also item 15.
+
+## 18. Docker Desktop on an AMD Ryzen Hackintosh
+**Symptom:** Docker Desktop installs and opens, but the engine never becomes ready: with Apple's Virtualization.framework the Linux VM does not boot (0% CPU, empty console, the API does not answer), and the older HyperKit engine stops with `Unknown cpu vendor "AuthenticAMD"` (HyperKit only accepts Intel). **Cause:** Docker Desktop runs its Linux VM through macOS virtualization, and on an AMD CPU macOS reports `kern.hv_support: 0`. This is the same limit as item 17; Docker needs nothing else from it.
+**Fix:** load the **AMDHV** kext (steps 1-5 of [item 17](#17-virtualization-on-an-amd-ryzen-hypervisorframework-with-amdhv-android-emulator-with-gpu-and-all-cores): BIOS SVM Mode, kext in `EFI/OC/Kexts`, `config.plist` entry, boot-args `amdhv_enable_svm=1 amdhv_hv=1`). After that Docker Desktop needs no setting at all. You do **not** need the Android emulator parts of item 17 (`libLLVM`, `window-blit`, `vcpu-order`): those are only for the emulator.
+**Steps:**
+1. Do steps 1-5 of item 17 and confirm `sysctl kern.hv_support` prints `1`.
+2. Install Docker Desktop for Mac (the Intel/x86_64 build; we used 4.103) and open it **after** the boot has finished. Leave the default engine (Virtualization.framework).
+3. Test: `docker run --rm hello-world`, then `docker run --rm --platform linux/amd64 alpine uname -m` (must print `x86_64`), and optionally `docker run --rm -d -p 8080:80 nginx` followed by `curl -sI http://localhost:8080` (HTTP 200).
+**Measured result (Ryzen 5 3600, macOS 26.7.4, Docker Desktop 4.103, server 29.10.2):** the engine is ready in about 5 s after opening Docker, and all three tests pass. It also runs at the same time as the Android emulator.
+**Tested and discarded:** AMDZenHV (the kext used before AMDHV in item 17) does not work for Docker: the VM never boots. Do not enable both kexts. Docker's HyperKit engine does not work on AMD at all.
+**Not tested:** Docker on a Hackintosh with Apple-silicon (`linux/arm64`) images, Docker alternatives (colima, Kiri) and other Docker Desktop versions. If Docker does not start, check `sysctl kern.hv_support` first: it must be `1`.
+**How to undo:** same as item 17 (disable the AMDHV entry and the boot-args, reboot). Docker Desktop then stops working, since it has no AMD-compatible engine.
 
 ## Credits
 This guide only documents how we set things up and what we measured. The hard work was done by others:

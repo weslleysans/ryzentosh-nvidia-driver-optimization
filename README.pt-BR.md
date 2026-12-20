@@ -53,7 +53,8 @@ Regras de segurança:
 14. [Ligar o TRIM em um SSD SATA genérico](#14-ligar-o-trim-em-um-ssd-sata-genérico)
 15. [Testado e DESCARTADO (para nao perder tempo)](#15-testado-e-descartado-para-nao-perder-tempo)
 16. [Problemas conhecidos: o que testamos, o que tentamos e o que continua sem solução](#16-problemas-conhecidos-o-que-testamos-o-que-tentamos-e-o-que-continua-sem-solução)
-17. [Virtualização num AMD Ryzen (Docker Desktop, emulador Android com GPU e todos os núcleos; Hypervisor.framework com AMDHV)](#17-virtualização-num-amd-ryzen-docker-desktop-emulador-android-com-gpu-e-todos-os-núcleos-hypervisorframework-com-amdhv)
+17. [Virtualização num AMD Ryzen (Hypervisor.framework com AMDHV; emulador Android com GPU e todos os núcleos)](#17-virtualização-num-amd-ryzen-hypervisorframework-com-amdhv-emulador-android-com-gpu-e-todos-os-núcleos)
+18. [Docker Desktop num Hackintosh com AMD Ryzen](#18-docker-desktop-num-hackintosh-com-amd-ryzen)
 
 ---
 
@@ -375,9 +376,9 @@ Estes problemas **não estão resolvidos**. Cada um mostra o que foi medido e o 
 - Descartado: a câmera e a rede (outros apps funcionam), a correção do decodificador e o OpenGL (um contexto OpenGL sobre Metal, um contexto Core Image sobre ele e texturas IOSurface em BGRA, `2vuy` e `yuvs` funcionam num programa de teste). Os quadros são `2vuy` 1920x1080 com IOSurface, o que é normal.
 - Status: sem solução; parece um problema de renderização dentro do Photo Booth nesta pilha de GPU. Baixa prioridade, pois os outros apps funcionam.
 
-## 17. Virtualização num AMD Ryzen (Docker Desktop, emulador Android com GPU e todos os núcleos; Hypervisor.framework com AMDHV)
+## 17. Virtualização num AMD Ryzen (Hypervisor.framework com AMDHV; emulador Android com GPU e todos os núcleos)
 **Sintoma:** o emulador Android falha com `HVF error: HV_ERROR` (em modo software, `-accel off`, fica inutilizável) e o Docker Desktop não consegue iniciar a VM. **Causa:** em CPUs AMD o macOS informa `kern.hv_support: 0`, porque o Hypervisor.framework da Apple só suporta Intel VT-x.
-**Correção:** o kext **AMDHV 0.7.2** ([nofendian17/amdhv](https://github.com/nofendian17/amdhv), MIT) implementa AMD-V (SVM) com paginação aninhada por trás do Hypervisor.framework sem modificação. Ele substituiu o AMDZenHV neste guia (veja "Testado e DESCARTADO" abaixo: o AMDZenHV sobe o emulador, mas a VM do Docker Desktop nunca inicia).
+**Correção:** o kext **AMDHV 0.7.2** ([nofendian17/amdhv](https://github.com/nofendian17/amdhv), MIT) implementa AMD-V (SVM) com paginação aninhada por trás do Hypervisor.framework sem modificação. Ele substituiu o AMDZenHV neste guia (veja o item 15: o AMDZenHV sobe o emulador, mas a VM do Docker Desktop nunca inicia).
 1. Na BIOS, ligue **SVM Mode**.
 2. Compile o kext (`make kext` no projeto; precisa das ferramentas de linha de comando do Xcode) e copie `AMDHV.kext` para `EFI/OC/Kexts/`.
 3. No `config.plist`, adicione uma entrada em Kernel > Add: `BundlePath` `AMDHV.kext`, `ExecutablePath` `Contents/MacOS/AMDHV`, `PlistPath` `Contents/Info.plist`, `Arch` `x86_64`, `Enabled` true. Se você tinha o AMDZenHV, coloque `Enabled` false nele: os dois não funcionam juntos.
@@ -385,7 +386,7 @@ Estes problemas **não estão resolvidos**. Cada um mostra o que foi medido e o 
 5. Reinicie e confira: `sysctl kern.hv_support` deve mostrar `1`, e `sudo build/amd-info` deve mostrar o SVM ativo em todas as CPUs. Abra o Docker ou o emulador só depois que o boot terminar.
 Teste antes por um pendrive separado, com EFI próprio, e mantenha um EFI sem o kext: um bug no kernel é um panic.
 
-**Docker Desktop (4.103, Virtualization.framework):** funciona sem mais nenhuma mudança. Verificado: `docker run hello-world`, `nginx` respondendo HTTP 200 e `docker run --platform linux/amd64 alpine uname -m` mostrando `x86_64`. Roda ao mesmo tempo que o emulador.
+**Docker Desktop:** funciona com este mesmo kext e sem mais nenhuma mudança; ele tem um item próprio, [18. Docker Desktop num Hackintosh com AMD Ryzen](#18-docker-desktop-num-hackintosh-com-amd-ryzen).
 
 **Emulador Android com a GPU do host e todos os núcleos.** Com o AMDHV o emulador sobe em modo hardware, mas aparecem três problemas quando você quer a GPU RTX (`-gpu host`) em vez do renderizador por software, que é lento. Os três se resolvem sem mexer no kext:
 - **Trava ao iniciar (o emulador é derrubado após ~50 s).** O emulador carrega `lib64/vulkan/libLLVM.dylib` (LLVM 21, usado pelo Vulkan por software) no mesmo processo em que o driver NVIDIA carrega o LLVM da própria Apple. Os dois registram as mesmas opções de linha de comando do LLVM e a thread principal fica em loop em `llvm::cl::AddLiteralOption`. Correção: `mv ~/Library/Android/sdk/emulator/lib64/vulkan/libLLVM.dylib libLLVM.dylib.off` (rode dentro dessa pasta). Os modos de Vulkan por software deixam de funcionar; o `-gpu swiftshader_indirect` não precisa desse arquivo. Atualizar o emulador no SDK Manager pode trazer o arquivo de volta: repita o `mv`.
@@ -396,6 +397,18 @@ Use os dois hooks pelo script [`scripts/android-emulator/run-emulator.sh`](scrip
 **Resultado medido (Ryzen 5 3600, macOS 26.7.4):** `kern.hv_support` de 0 para 1; o Docker Desktop roda; o emulador Android (Pixel, Android 36, x86_64) sobe em cerca de 60 s com a RTX 3070 (`GLES: NVIDIA GeForce RTX 3070 (NVMTL over NVK)`), 4 núcleos e janela visível.
 **Como desfazer:** coloque a entrada do AMDHV com `Enabled` false (ou restaure o `config.plist` anterior), remova os boot-args e reinicie; renomeie `libLLVM.dylib.off` de volta.
 **Pontos em aberto:** não sabemos por que o shader do gfxstream sai preto no driver NVMTL (o blit é contorno, não correção), e a ordenação por endereço de thread do `vcpu-order.c` é uma suposição não provada. Veja também o item 15.
+
+## 18. Docker Desktop num Hackintosh com AMD Ryzen
+**Sintoma:** o Docker Desktop instala e abre, mas o motor nunca fica pronto: com o Virtualization.framework da Apple a VM Linux não inicia (0% de CPU, console vazio, a API não responde), e o motor antigo HyperKit para com `Unknown cpu vendor "AuthenticAMD"` (o HyperKit só aceita Intel). **Causa:** o Docker Desktop roda a VM Linux pela virtualização do macOS, e numa CPU AMD o macOS informa `kern.hv_support: 0`. É o mesmo limite do item 17; o Docker não precisa de mais nada dele.
+**Correção:** carregue o kext **AMDHV** (passos 1 a 5 do [item 17](#17-virtualização-num-amd-ryzen-hypervisorframework-com-amdhv-emulador-android-com-gpu-e-todos-os-núcleos): SVM Mode na BIOS, kext em `EFI/OC/Kexts`, entrada no `config.plist`, boot-args `amdhv_enable_svm=1 amdhv_hv=1`). Depois disso o Docker Desktop não precisa de nenhum ajuste. Você **não** precisa das partes do emulador Android do item 17 (`libLLVM`, `window-blit`, `vcpu-order`): elas são só para o emulador.
+**Passos:**
+1. Faça os passos 1 a 5 do item 17 e confirme que `sysctl kern.hv_support` mostra `1`.
+2. Instale o Docker Desktop para Mac (a versão Intel/x86_64; usamos a 4.103) e abra-o **depois** que o boot terminar. Deixe o motor padrão (Virtualization.framework).
+3. Teste: `docker run --rm hello-world`, depois `docker run --rm --platform linux/amd64 alpine uname -m` (deve mostrar `x86_64`) e, se quiser, `docker run --rm -d -p 8080:80 nginx` seguido de `curl -sI http://localhost:8080` (HTTP 200).
+**Resultado medido (Ryzen 5 3600, macOS 26.7.4, Docker Desktop 4.103, servidor 29.10.2):** o motor fica pronto cerca de 5 s depois de abrir o Docker, e os três testes passam. Ele também roda ao mesmo tempo que o emulador Android.
+**Testado e descartado:** o AMDZenHV (o kext usado antes do AMDHV no item 17) não serve para o Docker: a VM nunca inicia. Não habilite os dois kexts. O motor HyperKit do Docker não funciona em AMD.
+**Não testado:** Docker num Hackintosh com imagens para Apple silicon (`linux/arm64`), alternativas ao Docker (colima, Kiri) e outras versões do Docker Desktop. Se o Docker não iniciar, confira primeiro `sysctl kern.hv_support`: precisa ser `1`.
+**Como desfazer:** igual ao item 17 (desligue a entrada do AMDHV e os boot-args, reinicie). O Docker Desktop deixa de funcionar, porque não tem motor compatível com AMD.
 
 ## Créditos
 Este guia só documenta como configuramos tudo e o que medimos. O trabalho difícil foi feito por outras pessoas:
