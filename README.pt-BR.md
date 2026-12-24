@@ -55,6 +55,7 @@ Regras de segurança:
 16. [Problemas conhecidos: o que testamos, o que tentamos e o que continua sem solução](#16-problemas-conhecidos-o-que-testamos-o-que-tentamos-e-o-que-continua-sem-solução)
 17. [Virtualização num AMD Ryzen (Hypervisor.framework com AMDHV; emulador Android com GPU e todos os núcleos)](#17-virtualização-num-amd-ryzen-hypervisorframework-com-amdhv-emulador-android-com-gpu-e-todos-os-núcleos)
 18. [Docker Desktop num Hackintosh com AMD Ryzen](#18-docker-desktop-num-hackintosh-com-amd-ryzen)
+19. [Ícones dos apps recarregando toda vez em Aplicativos e no Spotlight (índice de ícones antigo)](#19-ícones-dos-apps-recarregando-toda-vez-em-aplicativos-e-no-spotlight-índice-de-ícones-antigo)
 
 ---
 
@@ -211,7 +212,7 @@ EOF
 Se a captura de tela falhar no seu Mac, desfaça este item.
 
 ## 6. Ícones dos apps sumidos na busca do Spotlight (compilar o plugin do driver)
-**Sintoma:** no Spotlight (⌘ Espaço) as linhas de aplicativos aparecem sem ícone.
+**Sintoma:** no Spotlight (⌘ Espaço) as linhas de aplicativos aparecem sem ícone. Se os ícones aparecem mas ficam recarregando, veja o [item 19](#19-ícones-dos-apps-recarregando-toda-vez-em-aplicativos-e-no-spotlight-índice-de-ícones-antigo).
 **Causa (issues #676 e #756 do NullMoth):** o macOS entrega os ícones como textura RGBA16Float com vários
 níveis de tamanho (mipmaps). O driver copiava só o nível maior; o Spotlight desenha pequeno e lê níveis
 vazios (transparentes). Limpar o cache de ícones e reconstruir o LaunchServices **não** resolve.
@@ -409,6 +410,25 @@ Use os dois hooks pelo script [`scripts/android-emulator/run-emulator.sh`](scrip
 **Testado e descartado:** o AMDZenHV (o kext usado antes do AMDHV no item 17) não serve para o Docker: a VM nunca inicia. Não habilite os dois kexts. O motor HyperKit do Docker não funciona em AMD.
 **Não testado:** Docker num Hackintosh com imagens para Apple silicon (`linux/arm64`), alternativas ao Docker (colima, Kiri) e outras versões do Docker Desktop. Se o Docker não iniciar, confira primeiro `sysctl kern.hv_support`: precisa ser `1`.
 **Como desfazer:** igual ao item 17 (desligue a entrada do AMDHV e os boot-args, reinicie). O Docker Desktop deixa de funcionar, porque não tem motor compatível com AMD.
+
+## 19. Ícones dos apps recarregando toda vez em Aplicativos e no Spotlight (índice de ícones antigo)
+**Sintoma:** os ícones aparecem, mas a janela Aplicativos (e o Spotlight) desenha todos de novo, um por um, várias vezes, em vez de carregar uma vez só. É diferente do item 6, em que os ícones somem.
+**Causa:** o macOS guarda os ícones já desenhados num cache com um arquivo de índice (`store.index`). Na nossa máquina esse índice foi apagado e recriado com o Spotlight aberto, e o Spotlight continuou usando o apagado. Ele não achava nada ali e pedia todos os ícones ao serviço de ícones (`iconservicesagent`); sempre que a lista de apps instalados tinha mudado (instalar, atualizar ou compilar um app), o serviço redesenhava todos. Um processo com o índice atual simplesmente reaproveita os ícones guardados. Isso é código do macOS, não do driver NVIDIA.
+**Conferir:** os dois números precisam ser iguais. Se forem diferentes, o Spotlight está num índice antigo:
+```bash
+I="$(getconf DARWIN_USER_CACHE_DIR)com.apple.iconservices/store.index"
+echo "atual: $(stat -f %i "$I")"
+echo "Spotlight: $(lsof -p "$(pgrep -x Spotlight)" 2>/dev/null | awk '/store\.index/{print $(NF-1)}')"
+```
+**Correção:** reinicie só o Spotlight. Ele volta sozinho; não precisa reiniciar o Mac nem sair da sessão, e nada é apagado:
+```bash
+killall Spotlight
+```
+**Resultado medido (janela Aplicativos, logo após uma mudança na lista de apps):** ícones rejeitados e redesenhados 78 -> 0. Uma foto da tela cerca de 0,7 s depois de abrir a janela mostrou todos os ícones visíveis prontos. Confirmado pelo usuário.
+**Pode voltar:** não sabemos o que apagou o índice. Se os ícones voltarem a recarregar, faça a conferência e a correção de novo.
+**Se você compila apps no Xcode:** as compilações para Mac se registram como apps instalados, e cada uma muda a lista de apps (cerca de 100 vezes num dia aqui). Dar à pasta de compilação um nome como `algo.noindex` impede o Spotlight de indexá-la e reduz bastante isso (alguns registros ainda acontecem).
+**Testado e descartado:** mudar o driver para desenhar os ícones mais rápido: só o primeiro desenho depois que o serviço de ícones inicia melhorou (4,7 -> 3,1 s), e depois disso nada mudou. Desfeito, porque não atacava a causa.
+**Como desfazer:** nada a desfazer; nenhum arquivo ou ajuste é alterado.
 
 ## Créditos
 Este guia só documenta como configuramos tudo e o que medimos. O trabalho difícil foi feito por outras pessoas:

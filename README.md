@@ -55,6 +55,7 @@ Safety rules:
 16. [Known issues: what we tested, what we tried, and what is still unsolved](#16-known-issues-what-we-tested-what-we-tried-and-what-is-still-unsolved)
 17. [Virtualization on an AMD Ryzen (Hypervisor.framework with AMDHV; Android emulator with GPU and all cores)](#17-virtualization-on-an-amd-ryzen-hypervisorframework-with-amdhv-android-emulator-with-gpu-and-all-cores)
 18. [Docker Desktop on an AMD Ryzen Hackintosh](#18-docker-desktop-on-an-amd-ryzen-hackintosh)
+19. [App icons reloading every time in Apps and Spotlight (stale icon index)](#19-app-icons-reloading-every-time-in-apps-and-spotlight-stale-icon-index)
 
 ---
 
@@ -207,7 +208,7 @@ PY
 **Safety checks:** screenshots (Cmd+Shift+3) work with the cache on. If screen capture fails on your Mac, undo this item.
 
 ## 6. App icons missing in Spotlight search (build the driver plugin)
-**Symptom:** in Spotlight (Cmd+Space) application rows show no icon.
+**Symptom:** in Spotlight (Cmd+Space) application rows show no icon. If the icons do appear but keep reloading, see [item 19](#19-app-icons-reloading-every-time-in-apps-and-spotlight-stale-icon-index).
 **Cause (NullMoth issues #676 and #756):** macOS hands over icons as an RGBA16Float texture with several mip levels. The driver copied only the largest level; Spotlight draws small and reads empty (transparent) levels. Clearing the icon cache and rebuilding LaunchServices does **not** help.
 **Fix:** the fix is in the driver source code (closed on 2026-12-18) but **not** in release 3.4.1. Until the next release, build the plugin yourself (needs Xcode):
 ```bash
@@ -400,6 +401,25 @@ Use both hooks through the launcher [`scripts/android-emulator/run-emulator.sh`]
 **Tested and discarded:** AMDZenHV (the kext used before AMDHV in item 17) does not work for Docker: the VM never boots. Do not enable both kexts. Docker's HyperKit engine does not work on AMD at all.
 **Not tested:** Docker on a Hackintosh with Apple-silicon (`linux/arm64`) images, Docker alternatives (colima, Kiri) and other Docker Desktop versions. If Docker does not start, check `sysctl kern.hv_support` first: it must be `1`.
 **How to undo:** same as item 17 (disable the AMDHV entry and the boot-args, reboot). Docker Desktop then stops working, since it has no AMD-compatible engine.
+
+## 19. App icons reloading every time in Apps and Spotlight (stale icon index)
+**Symptom:** icons do appear, but the Apps window (and Spotlight) draws them all again, one by one, over and over, instead of loading them once. This is different from item 6, where icons are missing.
+**Cause:** macOS keeps drawn icons in a cache with an index file (`store.index`). On our machine that index was deleted and recreated while Spotlight was open, and Spotlight kept using the deleted one. It found nothing there and asked the icon service (`iconservicesagent`) for every icon; each time the list of installed apps had changed (installing, updating or building an app), the service redrew all of them. A process using the current index simply reuses the saved icons. This is macOS code, not the NVIDIA driver.
+**Check:** the two numbers must be equal. If they differ, Spotlight is on an old index:
+```bash
+I="$(getconf DARWIN_USER_CACHE_DIR)com.apple.iconservices/store.index"
+echo "current: $(stat -f %i "$I")"
+echo "Spotlight: $(lsof -p "$(pgrep -x Spotlight)" 2>/dev/null | awk '/store\.index/{print $(NF-1)}')"
+```
+**Fix:** restart only Spotlight. It comes back by itself; no reboot or logout, and nothing is deleted:
+```bash
+killall Spotlight
+```
+**Measured result (Apps window, right after a change in the app list):** icons rejected and redrawn 78 -> 0. A screenshot about 0.7 s after opening the window showed every visible icon ready. Confirmed by the user.
+**It can come back:** we do not know what deleted the index. If the icons start reloading again, run the check and the fix again.
+**If you build apps with Xcode:** Mac builds register themselves as installed apps, and each one changes the app list (about 100 times in one day here). Naming the build folder `something.noindex` keeps Spotlight from indexing it and cuts most of that down (some registrations still happen).
+**Tested and discarded:** changing the driver to draw icons faster: only the first draw after the icon service starts improved (4.7 -> 3.1 s) and nothing changed after that. Undone, since it did not address the cause.
+**How to undo:** nothing to undo; no file or setting is changed.
 
 ## Credits
 This guide only documents how we set things up and what we measured. The hard work was done by others:
