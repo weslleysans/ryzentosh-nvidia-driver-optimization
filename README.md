@@ -34,7 +34,8 @@ Safety rules:
 - Never erase or format your Windows drive.
 - If the Mac does not boot after an item: in the OpenCore menu (NullMoth "1401" USB stick) choose
   "Start once without NVIDIA driver", then apply the item's "How to undo".
-- A driver update through the 1401 app overwrites items 4 and 6. Reapply them afterwards.
+- A driver update through the 1401 app overwrites items 4, 6 and 11. Reapply them afterwards. Recreating or updating the EFI
+  with it removes the kernel patches of item 20: apply them again.
 
 ## Contents
 1. [Network: Wi-Fi, Bluetooth, AirDrop, Instant Hotspot, Handoff, Continuity Camera and AWDL (Intel AX200 with ForbiddenItlwm)](#1-network-wi-fi-bluetooth-airdrop-instant-hotspot-handoff-continuity-camera-and-awdl-intel-ax200-with-forbiddenitlwm)
@@ -47,7 +48,7 @@ Safety rules:
 8. [Desktop (Space) switching freezing the mouse for ~100-300 ms](#8-desktop-space-switching-freezing-the-mouse-for-100-300-ms)
 9. [Screen recording with OBS: use NVENC and turn off the preview](#9-screen-recording-with-obs-use-nvenc-and-turn-off-the-preview)
 10. [Media analysis eating CPU and disk (Quick Look on video, `mediaanalysisd`)](#10-media-analysis-eating-cpu-and-disk-quick-look-on-video-mediaanalysisd)
-11. [Chrome on heavy WebGL sites (igloo.inc crash, landonorris.com stutter)](#11-chrome-on-heavy-webgl-sites-iglooinc-crash-landonorriscom-stutter)
+11. [Chrome: WebGL2 sites losing the context (igloo.inc) and GPU crashes on video (two driver fixes)](#11-chrome-webgl2-sites-losing-the-context-iglooinc-and-gpu-crashes-on-video-two-driver-fixes)
 12. [Boot hanging at `NVRM-xnu: bar1: placing BAR1` (the biggest problem; fixed by blocking the Windows NVMe drive in macOS)](#12-boot-hanging-at-nvrm-xnu-bar1-placing-bar1-the-biggest-problem-fixed-by-blocking-the-windows-nvme-drive-in-macos)
 13. [DOCP/XMP in the BIOS (RAM from 2400 to 3200 MHz)](#13-docpxmp-in-the-bios-ram-from-2400-to-3200-mhz)
 14. [Turn on TRIM on a generic SATA SSD](#14-turn-on-trim-on-a-generic-sata-ssd)
@@ -56,6 +57,8 @@ Safety rules:
 17. [Virtualization on an AMD Ryzen (Hypervisor.framework with AMDHV; Android emulator with GPU and all cores)](#17-virtualization-on-an-amd-ryzen-hypervisorframework-with-amdhv-android-emulator-with-gpu-and-all-cores)
 18. [Docker Desktop on an AMD Ryzen Hackintosh](#18-docker-desktop-on-an-amd-ryzen-hackintosh)
 19. [App icons reloading every time in Apps and Spotlight (stale icon index)](#19-app-icons-reloading-every-time-in-apps-and-spotlight-stale-icon-index)
+20. [The whole Mac and Chrome stutter: write-combining is off (AMD kernel patch)](#20-the-whole-mac-and-chrome-stutter-write-combining-is-off-amd-kernel-patch)
+21. [Slow Mac while the iPhone simulator is open (wallpaper crashing in a loop)](#21-slow-mac-while-the-iphone-simulator-is-open-wallpaper-crashing-in-a-loop)
 
 ---
 
@@ -165,7 +168,7 @@ PY
 **How to undo:** quit Chrome and `cp ".../Local State.before-hwaccel" ".../Local State"`.
 **Result:** plain page scrolling at ~140 fps (median 6.9 ms); WebGL2 and WebGPU work.
 
-**Chrome becomes slow again after a while (silent fall back to software rendering).** Even with acceleration on, if the Chrome GPU process crashes about 3 times (here it happens on heavy WebGL pages, item 11 and 16.1), Chrome gives up on the GPU **until it is restarted** and shows `--use-gl=disabled` / `--disable-gpu-compositing`. Then every page runs at ~16 fps (62 ms frames), even a 20 px square moving on a blank page. Check:
+**Chrome becomes slow again after a while (silent fall back to software rendering).** Even with acceleration on, if the Chrome GPU process crashes about 3 times (here it happened on YouTube and on heavy WebGL pages; both causes are fixed in item 11), Chrome gives up on the GPU **until it is restarted** and shows `--use-gl=disabled` / `--disable-gpu-compositing`. Then every page runs at ~16 fps (62 ms frames), even a 20 px square moving on a blank page. Check:
 ```bash
 ps -Ao command | grep 'type=gpu-process' | grep -v grep | grep -o -E 'gpu-recent-crash-count=[0-9]+|use-gl=disabled'
 ```
@@ -291,16 +294,54 @@ sudo rm /Library/LaunchDaemons/local.nvaccel-unlocked.plist /usr/local/bin/nvacc
 **How to undo:** turn "Live Text" back on, and `launchctl enable gui/$(id -u)/com.apple.mediaanalysisd`.
 **Effect:** no automatic photo/video analysis (Live Text in images, content search in Photos).
 
-## 11. Chrome on heavy WebGL sites (igloo.inc crash, landonorris.com stutter)
-First check that hardware acceleration is on (item 3). Two different problems remain; neither has a configuration fix.
+## 11. Chrome: WebGL2 sites losing the context (igloo.inc) and GPU crashes on video (two driver fixes)
+First check that hardware acceleration is on (item 3). Both problems below were driver defects and are fixed by replacing one
+library each inside the driver bundle. For driver **3.4.1** only. Back up first:
+```bash
+sudo cp -Rp /Library/GPUBundles/NVMTLDriver.bundle ~/NVMTLDriver.bundle.before-item11
+```
 
-**igloo.inc loses the WebGL context.** Chrome shows "Context Lost" and the page goes blank: a driver bug (`channel FAULTED ... FAULT_PDE addr 0x0` in ANGLE's `fixIndexBuffer` kernel). Details in 16.1. Do NOT use `NVMTL_NO_BINDLESS=1`: Chrome itself stops drawing.
+**11.1 igloo.inc (and any similar WebGL2 page): "Context Lost", blank page.**
+The GPU log shows `channel FAULTED ... FAULT_PDE addr 0x0`. **Cause:** ANGLE stores a texture in a local struct and passes it
+to a helper function; when the helper is long, Metal does not inline it. The driver's shader translator then writes a null
+pointer and reads address 0. `sample()` was already handled, `read()` (`texelFetch`) was not. (Our earlier theory about
+ANGLE's `fixIndexBuffer` was wrong.) Reported as [NullMoth #790](https://github.com/nullmoth/nvidia-macos-driver/issues/790).
+**Fix:** [`patches/translator-stored-texture-read.patch`](patches/translator-stored-texture-read.patch) (includes tests;
+licence LGPL-3.0-or-later, like the translator). When the normal translation reads a null local, it translates again with
+the helpers inlined. Build (needs Rust, we used 1.98.1):
+```bash
+git clone https://github.com/nullmoth/nvidia-macos-driver && cd nvidia-macos-driver && git checkout 9b26f25
+git apply /path/to/translator-stored-texture-read.patch
+cd translator && cargo build --release --manifest-path wrapper/Cargo.toml --target-dir target
+```
+Install `target/release/libnvmtl_translate.dylib` with the commands in 11.3.
+**Result:** igloo.inc scrolled to the end at 141-143 fps with 0 crashes (before: it crashed every run). In the translator's
+test suite, the same 5 tests fail before and after; shaders without the defect translate byte for byte as before.
 
-**landonorris.com stutters on scroll**, mostly right after loading, while the same site is smooth on Windows with the same PC. Measured with a frame logger and real mouse-wheel scrolling: 2.5% to 15% of frames slower than 20 ms (median 7 ms; the spread between runs is large).
-- Found (profiling the Chrome GPU process): the driver's execution thread (`nvmtl.execution`) is ~79% busy waiting for the GPU to finish each submission (busy-wait on the fence, `vk_common_WaitForFences`); the GPU-process main thread is ~52% busy copying textures written by the CPU into IOSurfaces (`setFragmentTexture` -> `nvmtlSurfaceIn`); the GPU process uses ~160% CPU on that site.
-- **Made it WORSE (do not do this):** forcing GPU rasterization and zero-copy with `--enable-gpu-rasterization --ignore-gpu-blocklist --enable-zero-copy` raised slow frames to 53-72 frames over 20 ms and caused a 687 ms hitch.
-- Did not help: `NVRM_EVENT_WAIT=1` and the other `nvrm610.conf` switches tried (item 15).
-- Conclusion: the bottleneck is in the driver (waiting on the GPU and CPU-side texture copies), not in a setting. Tip: close WebGL tabs you do not use.
+**11.2 Chrome's GPU process crashes a few seconds into a video (YouTube, VP9/AV1), `exit_code=5`.**
+**Cause:** the driver's video decoder hands Chrome frames without IOSurface backing.
+[NullMoth #772](https://github.com/nullmoth/nvidia-macos-driver/issues/772), already fixed upstream by
+[PR #774](https://github.com/nullmoth/nvidia-macos-driver/pull/774), not yet in a release.
+**Fix:** build `libnvencvt.dylib` from the source of your installed version plus PR #774 (about 10 lines in
+`vendor/nvenc/vt/nvencvt_dec.c`), with the same compiler line as `build/build_nvencvt.sh`, and install it as in 11.3.
+**Result:** YouTube in the normal Chrome, no flags: 2 crashes in 26 s before, 0 after; 4K60 AV1 decoded by the card
+(1456 frames, 35 dropped). Once a release includes PR #774, skip this.
+
+**11.3 Install** (copy as a new file, then rename, so programs that are running keep the old one):
+```bash
+B=/Library/GPUBundles/NVMTLDriver.bundle
+NEW=/path/to/the/new.dylib        # libnvmtl_translate.dylib or libnvencvt.dylib
+F="$B/Contents/MacOS/$(basename "$NEW")"
+sudo cp "$NEW" "$F.new" && sudo chown root:wheel "$F.new" && sudo chmod 755 "$F.new" && sudo mv "$F.new" "$F"
+sudo codesign -f -s - $B && codesign --verify --strict $B && echo signature OK
+```
+Reopen Chrome (log out to make WindowServer use the new translator).
+**How to undo:**
+```bash
+sudo mv /Library/GPUBundles/NVMTLDriver.bundle ~/NVMTLDriver.bundle.replaced
+sudo cp -Rp ~/NVMTLDriver.bundle.before-item11 /Library/GPUBundles/NVMTLDriver.bundle
+```
+**Heavy sites that stutter on scroll (landonorris.com):** that was item 20.
 
 ## 12. Boot hanging at `NVRM-xnu: bar1: placing BAR1` (the biggest problem; fixed by blocking the Windows NVMe drive in macOS)
 **Symptom:** only ~30% of boots reached the desktop. The rest stopped at random points, most often at `placing BAR1 8192 MB` (frozen screen; the Caps Lock LED lights up and goes off, meaning the system is outside macOS). It was not a missing Resizable BAR (that was already right: VBIOS updated, Above 4G and Re-Size BAR on).
@@ -323,6 +364,8 @@ macOS shows "TRIM Support: No" on SSDs it does not recognize. `sudo trimforce en
 
 ## 15. Tested and DISCARDED (to save you time)
 - **VRR/FreeSync** (`nvfbvrr=1`): undone, no benefit.
+- **The "Shaneee" PAT patch** on macOS 26 with this driver: the driver fails to start (`RmInitAdapter`). Use the one in item 20.
+- **Faster VRAM clearing in the `NVRMFB` kext** (write-combined) and **building the Metal plugin with `-O2`**: no measurable gain before item 20.
 - **Async surface upload** (`NVMTL_ASYNC_SURFACE_UPLOAD=1`) and **GPU boost `hold`** (`NVRM_610_BOOST=hold`): no proven gain on WindowServer (the first test was flawed; inconclusive). Not kept.
 - **`NVRM_EVENT_WAIT=1`** for Chrome: no clear gain; the variation between runs (2.5% to 15% slow frames) is larger than the difference between variants.
 - **Chrome flags** (`--enable-gpu-rasterization --ignore-gpu-blocklist --enable-zero-copy`): made it worse.
@@ -336,14 +379,11 @@ macOS shows "TRIM Support: No" on SSDs it does not recognize. `sudo trimforce en
 - **Naming the vCPU threads to order them** (`pthread_getname_np` in `hv_vcpu_create`): the QEMU threads have no name yet at that moment. Sorting by thread address works.
 
 ## 16. Known issues: what we tested, what we tried, and what is still unsolved
-These problems are **not fixed**. Each one lists what was measured and what was tried, so you do not repeat it. Ideas and results are welcome.
+Unless marked SOLVED, these problems are **not fixed**. Each one lists what was measured and what was tried, so you do not repeat it. Ideas and results are welcome.
 
-**16.1 igloo.inc loses the WebGL context (driver bug).** About 2 s after loading, the GPU faults (`channel FAULTED`, `MMU fault addr 0x0 type FAULT_PDE`), the GPU process restarts, and Chrome blocks WebGL on that page ("caused context loss and was blocked"). Reproduced 5 out of 5 times in a clean Chrome profile.
-- Found: the failing dispatch is ANGLE's `fixIndexBuffer` compute kernel (the two earlier dispatches complete); a slot the shader uses is not bound, so the address is 0. GPU and VRAM usage were low, so it is not load or memory.
-- Tried, all still fail: `NVMTL_FC_SPEC`, `ASYNC_COMMIT=0`, `NO_BUFREUSE=1`, `GSUB_HOSTPTR_LIFT=0`, `RES2_WS=0`, `ZERO_FILL=0`, `GSUB_INFLIGHT=1`, `ARGBUF_SAMPLERS=1`. `NVMTL_NO_BINDLESS=1` shows "0 faults" only because Chrome dies earlier (`vkCreateGraphicsPipelines` fails). ANGLE on Vulkan is not allowed in Chrome for Mac. lldb and dtrace did not catch the failing call.
-- Status: needs a fix in the driver (the unbound descriptor slot in `fixIndexBuffer`). No related NullMoth issue mentions igloo or `fixIndexBuffer`.
+**16.1 (SOLVED, item 11.1) igloo.inc loses the WebGL context.** The cause was in the driver's shader translator.
 
-**16.2 Chrome stutters on heavy WebGL sites (landonorris.com).** See item 11. The driver waits on the GPU fence and copies CPU-written textures. Tried and no gain: `NVRM_EVENT_WAIT=1`; forcing GPU rasterization/zero-copy made it worse. Not tried: changing the driver's texture upload path.
+**16.2 (SOLVED, item 20) Chrome stutters on heavy WebGL sites (landonorris.com).** The cause was write-combining being off.
 
 **16.3 Switching desktops from the top of Mission Control is smoother than before but not 144 fps.** Measured about 65-75 frames/s with a few apps open (target 144), with 20-40 ms hitches. A 13 s profile showed ~60% of the time in Apple's CoreAnimation on the CPU (one Ryzen 3600 thread) and ~40% in the driver.
 - Tried: the sysctl fix (item 8, a big improvement for Dock switching), host pages share (item 2), surface import cache (item 5), DOCP 3200 MHz (no effect on this, no harm either). "Reduce Motion" gave a better median but a 928 ms stall, so it was reverted.
@@ -421,13 +461,57 @@ killall Spotlight
 **Tested and discarded:** changing the driver to draw icons faster: only the first draw after the icon service starts improved (4.7 -> 3.1 s) and nothing changed after that. Undone, since it did not address the cause.
 **How to undo:** nothing to undo; no file or setting is changed.
 
+## 20. The whole Mac and Chrome stutter: write-combining is off (AMD kernel patch)
+**NVIDIA cards only. With a Radeon this hangs the GPU.** Test on a spare USB stick first and keep a working EFI.
+
+**Symptom:** everything is a bit heavy: scrolling heavy sites in Chrome, opening windows. A new 2560x1440 surface took 20 ms.
+**Cause:** the OpenCore kernel patch `Algrey / Zormeister | _mtrr_update_action | Fix PAT | 15.0+` sets PAT slot 6 to
+uncached (UC-). macOS uses that slot for write-combining, so every write-combined mapping on the Mac was uncached: the
+CPU wrote to the card 8 bytes at a time.
+**Fix (two kernel patches):**
+1. PAT slot 6 = write-combining: one byte in the Replace value
+   (`89c0b806010700ba060107000f309090` -> `89c0b806010700ba060101000f309090`), as proposed in
+   [AMD_Vanilla PR #216](https://github.com/AMD-OSX/AMD_Vanilla/pull/216).
+2. **Do not use patch 1 alone.** With it, the GPU read about 6.7% wrong (stale) pixels from IOSurfaces in RAM that ask for
+   write-combine. The second patch, on `com.apple.iokit.IOSurface` (`IOSurface::parse_properties`), creates those surfaces
+   in the normal, coherent mode. The other cache modes are unchanged.
+
+[`scripts/pat-wc/pat-wc.py`](scripts/pat-wc/pat-wc.py) applies both to the `config.plist` you name and keeps a backup:
+```bash
+python3 scripts/pat-wc/pat-wc.py /Volumes/YOUR-STICK/EFI/OC/config.plist
+```
+Reboot from that EFI.
+
+| Measured (Ryzen 5 3600, RTX 3070, macOS 26.7.4) | Before | After |
+|---|---|---|
+| New 2560x1440 surface | 20.3 ms | 2.1 ms |
+| landonorris.com scrolling in Chrome | 99 fps | 128 fps |
+| Slowest 1% of frames on that site | ~28 ms | ~16 ms |
+| Frames over 16.7 ms, same scroll | ~97 | ~11 |
+
+A pixel-integrity test of IOSurfaces and Metal buffers gave 0 errors, with no GPU fault. It is in daily use since 2026-12-24,
+so it is young: patch 2 covers IOSurfaces, and another driver that relies on write-combined RAM outside them is not ruled out.
+Verified on macOS build 25G429 only (the byte patterns change between versions).
+**How to undo:** copy `config.plist.before-pat-wc` back over `config.plist` (from macOS, another system or another stick).
+
+## 21. Slow Mac while the iPhone simulator is open (wallpaper crashing in a loop)
+**Symptom:** the Mac and Chrome get slower and `ReportCrash` uses most of one CPU core.
+**Cause:** the default iOS 26 wallpaper in the Xcode simulator (`MercuryPosterExtension`) crashes about every 2 s here, and
+macOS analyses every crash.
+**Fix:** in the simulator: lock the screen, long press, **+**, **Color**, add it and set it as the wallpaper.
+**Result:** ReportCrash 81% -> 0% CPU; the same Chrome scroll test went from ~89 to ~97 fps (measured before item 20).
+A new or erased simulator goes back to the default wallpaper: change it again.
+**How to undo:** choose the original wallpaper in the simulator's gallery.
+
 ## Credits
 This guide only documents how we set things up and what we measured. The hard work was done by others:
 - **[ForbiddenItlwm](https://github.com/retropineaple/ForbiddenItlwm)** and **BTLEAdvFixup** (AWDL, AirDrop, Instant Hotspot and Continuity Camera over Intel Wi-Fi), by `retropineaple` and contributors. GPL-2.0.
 - **[itlwm / AirportItlwm](https://github.com/OpenIntelWireless/itlwm)** by OpenIntelWireless, and the AirportItlwm fork by [laobamac](https://github.com/laobamac/itlwm). GPL-2.0.
 - **[IntelBluetoothFirmware](https://github.com/OpenIntelWireless/IntelBluetoothFirmware)** (OpenIntelWireless) and **[Lilu](https://github.com/acidanthera/Lilu)** (Acidanthera).
 - **[AMDHV](https://github.com/nofendian17/amdhv)** by nofendian17, MIT (AMD-V for Hypervisor.framework, item 17), and **[AMDZenHV (AMDZen)](https://github.com/Dino-VN/AMDZen)** by Dino-VN, the first kext we tried (it boots the emulator but not Docker).
+- **[AMD_Vanilla](https://github.com/AMD-OSX/AMD_Vanilla)** and the author of PR #216 (the write-combining PAT byte, item 20).
+- **[metal2vulkan](https://github.com/steelbrain/metal2vulkan)** by Anees Iqbal, the base of the driver's shader translator (item 11.1).
 - **[NullMoth NVIDIA driver](https://github.com/nullmoth/nvidia-macos-driver)** (see the top of this guide).
 
 ## License
-This guide and the scripts in `scripts/` are licensed under [CC BY 4.0](LICENSE). You may copy and adapt them, as long as you give credit. The NullMoth driver is **not** part of this repository and keeps its own license.
+This guide and the scripts in `scripts/` are licensed under [CC BY 4.0](LICENSE). The file in `patches/` changes the LGPL-3.0-or-later translator and keeps that license. You may copy and adapt them, as long as you give credit. The NullMoth driver is **not** part of this repository and keeps its own license.
